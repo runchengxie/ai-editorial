@@ -186,6 +186,93 @@ test("editor imports, edits evidence and draft, handles conflict, reviews and ex
     await context.close();
   }
 });
+test("local previews preserve notes, reveal repeats and save only selected excerpts", async () => {
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  const before = structuredClone(topic);
+  try {
+    await visit(page, web.origin + "/admin/editorial/" + id);
+    const notes = page.getByLabel(/^(Private notes|内部备注)$/);
+    await notes.fill("Keep my edits");
+    await page.getByText("Compare local sources", { exact: true }).click();
+    const post: string[] = [];
+    const external: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() !== "GET") post.push(r.postData() ?? "");
+      if (new URL(r.url()).origin !== web.origin) external.push(r.url());
+    });
+    const files = page.locator("input[type=file]");
+    const file = (name: string, o: unknown) => ({
+      name,
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(o)),
+    });
+    const video = file("footage.json", {
+      source: "asr",
+      input: "unpublished.wav",
+      segments: [{ start_ms: 500, end_ms: 2500, text: "Trial pending" }],
+      frames: [
+        {
+          at_ms: 1500,
+          ocr: [{ text: "<img src=https://example.org/private>" }],
+        },
+      ],
+    });
+    const mention = file("note.json", {
+      platform: "other",
+      source: "https://example.org/demo?token=secret",
+      published: "2026-01-01T00:15:00Z",
+      first_seen: "2026-01-01T08:16:00+08:00",
+      segments: [{ start_ms: null, end_ms: null, text: "Trial pending" }],
+    });
+    await files.setInputFiles([video, mention]);
+    await expect(page.getByText("Same text in another file")).toHaveCount(2);
+    await expect(page.locator("details time").first()).toHaveAttribute(
+      "datetime",
+      "2026-01-01T00:15:00Z",
+    );
+    await expect(page.locator('img[src*="example.org/private"]')).toHaveCount(
+      0,
+    );
+    await files.setInputFiles(video);
+    await expect(page.getByRole("alert")).toContainText("already present");
+    await files.setInputFiles(file("broken.json", {}));
+    await expect(page.getByRole("alert")).toContainText(
+      "Check the JSON format",
+    );
+    await expect(notes).toHaveValue("Keep my edits");
+    await page.getByLabel("Language", { exact: true }).selectOption("zh-CN");
+    await page.getByLabel("搜索片段").fill("pending");
+    await expect(page.getByText("画面文字", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "加入备注" }).first().click();
+    const draft = await notes.inputValue();
+    assert.match(
+      draft,
+      /Keep my edits\n\[sha256=[0-9a-f]{64}.*asr.*00:00:00.500–00:00:02.500\] Trial pending/,
+    );
+    assert.doesNotMatch(draft, /footage|unpublished|<img|secret/);
+    assert.deepEqual(post, []);
+    assert.deepEqual(external, []);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.getByRole("button", { name: "清空预览" }).click();
+    await expect(notes).toHaveValue(draft);
+    await page.getByRole("button", { name: "保存选题", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("已保存");
+    assert.equal(post.length, 1);
+    assert.equal(JSON.parse(post[0]).privateNotes, draft);
+    assert.equal(topic.privateNotes, draft);
+    assert.deepEqual(topic.evidence, before.evidence);
+    assert.equal(topic.reviewStatus, before.reviewStatus);
+  } finally {
+    topic = before;
+    await page.close();
+  }
+});
+
 test("anonymous editor pages do not reveal records", async () => {
   signedIn = false;
   try {
