@@ -14,6 +14,7 @@ Scheduled generation/publication is paused; see [manual collection, generation a
 
 ## Start here
 
+- [Compare local source material](docs/local-materials.md) with timestamps and frame text before adding an excerpt to private notes.
 - [Article daily/weekly magazine](docs/magazine.md): local Codex generation, evidence, quota receipts and publication.
 - [Free source catalog](docs/editorial-sources.md): 86 configured sources (81 enabled), core/optional selection and cost controls.
 - [Local setup](docs/editorial-setup.md): Node.js, PostgreSQL, disabled external actions and local validation.

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { MaterialPreview } from "./material-preview.tsx";
+import { maxNotes } from "./materials.ts";
 import { BEIJING_TIMEZONE } from "@aihot/contracts/time";
 import { data, Link } from "react-router";
 import {
@@ -191,11 +193,17 @@ function Editor({ initial, csrf }: { initial: TopicDetail; csrf: string }) {
           <textarea
             className={input}
             rows={4}
-            maxLength={20000}
+            maxLength={maxNotes}
             value={topic.privateNotes}
             onChange={(e) => edit({ privateNotes: e.target.value })}
           />
         </Field>
+        <MaterialPreview
+          key={topic.id}
+          locale={locale}
+          notes={topic.privateNotes}
+          change={privateNotes => edit({ privateNotes })}
+        />
         <button
           className={button}
           disabled={command.busy}
