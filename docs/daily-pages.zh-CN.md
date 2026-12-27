@@ -2,7 +2,7 @@
 
 [English](daily-pages.md)
 
-阅读网站和 RSS 已独立到 [ai-editorial-pages](https://github.com/runchengxie/ai-editorial-pages)，访问[新网站](https://runchengxie.github.io/ai-editorial-pages/)。本仓库负责免费信源采集、筛选、内部采编后台和[公开 v1 数据格式](daily-brief-v1.md)。原有动态应用不作为这个公开静态网站。
+阅读网站和 RSS 已独立到 [research-desk-pages](https://github.com/runchengxie/research-desk-pages)，访问[新网站](https://runchengxie.com/research-desk-pages/)。本仓库负责免费信源采集、筛选、内部采编后台和[公开 v1 数据格式](daily-brief-v1.md)。原有动态应用不作为这个公开静态网站。
 
 同一工作流现在默认仅更新手册。明确选择 refresh 才会采集来源。部署始终包含手册和保留的 v1 状态，详见[手册网站操作](manual-site.zh-CN.md)。
 

@@ -27,7 +27,7 @@
 
 ## 网页说明书
 
-引擎自己的 GitHub Pages 承载 MkDocs 手册，同时保留 `editions.json`、`latest.json` v1 端点、日期跳转和 RSS 迁移提示。单个手动工作流发布组合产物，详见[手册网站操作](manual-site.zh-CN.md)。新闻网站仍由 `ai-editorial-pages` 维护。
+引擎自己的 GitHub Pages 承载 MkDocs 手册，同时保留 `editions.json`、`latest.json` v1 端点、日期跳转和 RSS 迁移提示。单个手动工作流发布组合产物，详见[手册网站操作](manual-site.zh-CN.md)。新闻网站仍由 `research-desk-pages` 维护。
 
 ## 功能包路径迁移
 

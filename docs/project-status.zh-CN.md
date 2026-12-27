@@ -4,7 +4,7 @@
 
 ## 最近一次完成的交付
 
-PR18于2026年11月19日交付Material手册和私有质量诊断。源码与本机任务版本均为 `a68a06a3ab7d143fde9f5c6c2cf805f3e31870a1`。准确main检查通过336项独立测试、69项浏览器测试和1221项后端测试。[说明站](https://runchengxie.github.io/ai-editorial/)支持跟随系统、浅色和深色模式，独立的[阅读站](https://runchengxie.github.io/ai-editorial-pages/)展示资讯。
+PR18于2026年11月19日交付Material手册和私有质量诊断。源码与本机任务版本均为 `a68a06a3ab7d143fde9f5c6c2cf805f3e31870a1`。准确main检查通过336项独立测试、69项浏览器测试和1221项后端测试。[说明站](https://runchengxie.com/research-desk/)支持跟随系统、浅色和深色模式，独立的[阅读站](https://runchengxie.com/research-desk-pages/)展示资讯。
 
 该次交付保留了现有公开v2产物 `ec79fdf5805283b270bcffc5ee60d719d59a65c738e1706e6942c66c448add24`，产物记录生产版本 `cd2aab9`，阅读站渲染版本为 `f2ccc365ab778d46cf620f87ff8669188ac8cee3`。仅手册的发布前后，保存的8个v1兼容文件逐字节一致。
 
@@ -28,7 +28,7 @@ PR18于2026年11月19日交付Material手册和私有质量诊断。源码与本
 | --- | --- | --- |
 | 引擎源码 | `cd2aab93a36a68fc5cafd4a8c8e82c07bbd75171` | PR13/14已合并，包含5项上游更新；本次获取的上游没有待合并提交。 |
 | 公开v2产物 | `ec79fdf5805283b270bcffc5ee60d719d59a65c738e1706e6942c66c448add24` | 产物记录生产版本cd2aab9，扩充周报有12篇重点、25条快讯、45篇文章引用，覆盖28个来源。 |
-| 阅读站源码及部署 | `5bd79c80b37d994abc38909a52adbd3263ee9af6` | [Pages任务44280418210](https://github.com/runchengxie/ai-editorial-pages/actions/runs/44280418210)成功，线上build.json记录这一版本和上述v2摘要。 |
+| 阅读站源码及部署 | `5bd79c80b37d994abc38909a52adbd3263ee9af6` | [Pages任务44280418210](https://github.com/runchengxie/research-desk-pages/actions/runs/44280418210)成功，线上build.json记录这一版本和上述v2摘要。 |
 | 本机已安装任务 | `b115a0db0275fbc2c48dcce85bc19e142d331a9e` | 私有配置仍指向较旧的不可变版本，新信源源码不会自动安装。 |
 | 生产数据库 | 已到0165，未执行0169 | `selected_ledger.visible_at`仍存在；本轮不迁移、不安装任务版本、不修改生产配置。 |
 | 自动化 | 定时器禁用，生成服务未运行，云端发布只允许手动触发 | 一次手动内容部署不等于恢复定时。 |
@@ -46,7 +46,7 @@ PR18于2026年11月19日交付Material手册和私有质量诊断。源码与本
 
 ## 验证与例外
 
-引擎起始版本的[CI44274789941](https://github.com/runchengxie/ai-editorial/actions/runs/44274789941)通过1211项后台、69项浏览器测试，以及类型、构建、每日契约、迁移、Docker和冒烟/MCP检查。这是基线证据，不代表未提交的盘点代码已通过这些检查。盘点PR合并前须验证当前主线的准确组合结果。
+引擎起始版本的[CI44274789941](https://github.com/runchengxie/research-desk/actions/runs/44274789941)通过1211项后台、69项浏览器测试，以及类型、构建、每日契约、迁移、Docker和冒烟/MCP检查。这是基线证据，不代表未提交的盘点代码已通过这些检查。盘点PR合并前须验证当前主线的准确组合结果。
 
 本轮本地检查包括隔离npm ci、引擎类型与构建、326项独立测试、7项每日筛选、1项输出和迁移检查。阅读站基线12项测试增加为13项，另通过类型、Chromium和样例构建。双仓评测使用保存的真实公开v1/v2数据，并记录双方版本。最终任务报告记录实际PR/main CI及集成提交。
 

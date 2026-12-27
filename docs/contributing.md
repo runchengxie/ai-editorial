@@ -1,8 +1,8 @@
-# Contributing to AI Editorial
+# Contributing to Research Desk
 
 [简体中文](contributing.zh-CN.md)
 
-Open reproducible issues and focused PRs against [runchengxie/ai-editorial](https://github.com/runchengxie/ai-editorial). Discuss substantial product or architecture changes before implementation. AIHOT's discussions and metrics describe upstream, not support commitments for this fork.
+Open reproducible issues and focused PRs against [runchengxie/research-desk](https://github.com/runchengxie/research-desk). Discuss substantial product or architecture changes before implementation. AIHOT's discussions and metrics describe upstream, not support commitments for this fork.
 
 Read [repository instructions](../AGENTS.md) and the relevant docs. Keep industry rules in `configs/industry/`, branding/site configuration in `configs/site/`, and fork-specific functionality in `packages/`. Preserve package names and public contracts when reorganizing paths. Shared machine credentials and production state stay outside Git.
 

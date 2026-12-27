@@ -1,6 +1,6 @@
 export type Gh=(args:string[])=>Promise<string>;
 interface Snapshot {asset:string;file:string;manifestFile:string;sha256:string;revision:string;}
-const repo='runchengxie/ai-editorial',tag='magazine-current';
+const repo='runchengxie/research-desk',tag='magazine-current';
 export async function publishSnapshot(gh:Gh,snapshot:Snapshot):Promise<void>{
  const read=async()=>{try{return JSON.parse(await gh(['api',`repos/${repo}/releases/tags/${tag}`]));}catch(error){if(String((error as any).stderr??error).includes('404'))return null;throw error;}};
  let release=await read();
@@ -21,5 +21,5 @@ export async function publishSnapshot(gh:Gh,snapshot:Snapshot):Promise<void>{
  }
  const published=await read();if(!exists(published)||!points(published))throw new Error('Published magazine pointer verification failed');
  // A dispatch has no idempotency key. Never repeat one in this invocation after an uncertain response.
- await gh(['workflow','run','pages.yml','--repo','runchengxie/ai-editorial-pages','--ref','main']);
+ await gh(['workflow','run','pages.yml','--repo','runchengxie/research-desk-pages','--ref','main']);
 }

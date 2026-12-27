@@ -1,6 +1,6 @@
-# AI Editorial repository instructions
+# Research Desk repository instructions
 
-This repository owns the internal dynamic engine, editorial workbench, source configuration and public data production. The independent `ai-editorial-pages` repository owns the static reader, localization, issue RSS, HTML export and Pages deployment. Read [README.md](README.md), [operations](docs/magazine.md) and the relevant module before changing it.
+This repository owns the internal dynamic engine, editorial workbench, source configuration and public data production. The independent `research-desk-pages` repository owns the static reader, localization, issue RSS, HTML export and Pages deployment. Read [README.md](README.md), [operations](docs/magazine.md) and the relevant module before changing it.
 
 ## Layout and boundaries
 

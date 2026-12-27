@@ -27,7 +27,7 @@ This source move does not relocate production data, reconfigure or install the i
 
 ## Documentation website
 
-The engine's own GitHub Pages hosts the MkDocs manual and preserves the public `editions.json`/`latest.json` v1 endpoints, dated redirects and RSS migration notice. A single manual-only workflow publishes the combined artifact. See [manual website operations](manual-site.md). The news reader remains in `ai-editorial-pages`.
+The engine's own GitHub Pages hosts the MkDocs manual and preserves the public `editions.json`/`latest.json` v1 endpoints, dated redirects and RSS migration notice. A single manual-only workflow publishes the combined artifact. See [manual website operations](manual-site.md). The news reader remains in `research-desk-pages`.
 
 ## Package path migration
 

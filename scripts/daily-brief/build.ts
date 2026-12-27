@@ -40,13 +40,13 @@ if(state){try{prior=JSON.parse(await readFile(state,'utf8'));}catch(e){if((e as 
 const editions=[edition,...restoreEditions(prior,now).filter(e=>e.date!==edition.date)].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30);
 await mkdir(target,{recursive:true});
 // JSON stays on the producer's existing Pages endpoint; old reader paths become redirects.
-const reader='https://runchengxie.github.io/ai-editorial-pages/';
-const redirect=(url:string)=>`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${url}"><link rel="canonical" href="${url}"><title>AI Editorial</title></head><body><a href="${url}">${url}</a></body></html>`;
+const reader='https://runchengxie.com/research-desk-pages/';
+const redirect=(url:string)=>`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${url}"><link rel="canonical" href="${url}"><title>Research Desk</title></head><body><a href="${url}">${url}</a></body></html>`;
 for(const e of editions)for(const locale of ['en','zh-CN'])await writeFile(path.join(target,`${e.date}.${locale}.html`),redirect(`${reader}${e.date}.${locale}.html`));
 await writeFile(path.join(target,'index.html'),redirect(reader));
 await writeFile(path.join(target,'zh-CN.html'),redirect(reader+'zh-CN.html'));
 await writeFile(path.join(target,'latest.json'),JSON.stringify(edition,null,2)+'\n');
 await writeFile(path.join(target,'editions.json'),JSON.stringify(editions)+'\n');
-await writeFile(path.join(target,'feed.xml'),`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>AI Editorial</title><link>${reader}</link><description>${reader}feed.xml</description><item><title>AI Editorial RSS</title><link>${reader}feed.xml</link><guid>ai-editorial-pages-rss-migration</guid><description>${reader}feed.xml</description></item></channel></rss>`);
+await writeFile(path.join(target,'feed.xml'),`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Research Desk</title><link>${reader}</link><description>${reader}feed.xml</description><item><title>Research Desk RSS</title><link>${reader}feed.xml</link><guid>ai-editorial-pages-rss-migration</guid><description>${reader}feed.xml</description></item></channel></rss>`);
 await writeFile(path.join(target,'.nojekyll'),'');
 console.log(`Published v1 data: ${edition.items.length} links; ${edition.sources.filter(s=>s.ok).length}/${edition.sources.length} sources available; ${editions.length} editions`);

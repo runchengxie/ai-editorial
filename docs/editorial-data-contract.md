@@ -1,6 +1,7 @@
 # Editorial data contract
 
-- Source: CODE_ROOT/ai-editorial; task worktrees resolve to this owning repository.
+- Source: CODE_ROOT/research-desk; task worktrees resolve to this owning repository.
+- The rename changes only the checkout and public routes. Keep the existing ai-editorial data, configuration, database ownership markers and service names.
 - Persistent runtime data: DATA_ROOT/ai-editorial/runtime/.
 - PostgreSQL clusters: DATA_ROOT/ai-editorial/postgres/ for an explicitly provisioned internal instance; evaluation-only clusters may live inside their evaluation task directory.
 - Evaluation records: DATA_ROOT/ai-editorial/evaluations/<explicit-task-id>/, containing the source revision, commands, results, corpus labels and cost observations.

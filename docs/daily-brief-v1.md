@@ -1,6 +1,6 @@
 # Daily brief data contract v1
 
-The producer is [ai-editorial](https://github.com/runchengxie/ai-editorial); the consumer is [ai-editorial-pages](https://github.com/runchengxie/ai-editorial-pages). The public endpoint is `https://runchengxie.github.io/ai-editorial/editions.json`. Its existing wire shape is version 1; incompatible changes require a new endpoint and coordinated consumer changes. No engine checkout or credential is needed to read it.
+The producer is [ai-editorial](https://github.com/runchengxie/research-desk); the consumer is [research-desk-pages](https://github.com/runchengxie/research-desk-pages). The public endpoint is `https://runchengxie.com/research-desk/editions.json`. Its existing wire shape is version 1; incompatible changes require a new endpoint and coordinated consumer changes. No engine checkout or credential is needed to read it.
 
 The [JSON Schema](editions-v1.schema.json) documents field bounds; cross-field and freshness rules below are additionally enforced by the consumer.
 
