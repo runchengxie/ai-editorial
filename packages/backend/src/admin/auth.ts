@@ -1,15 +1,16 @@
 // Admin identity: the admin password (ADMIN_PASSWORD), with opaque sessions stored hashed
 // and an audit trail for every manual change.
 // Development may impersonate an admin with DEV_AUTH_ROLE=admin; production refuses to start with it.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { safeReturn } from "@aihot/contracts/admin";
 import { audit } from "../audit.ts";
 import { config, credential } from "../config.ts";
 import { sql } from "../db.ts";
+import { createSession, deleteSession, SESSION_DAYS } from "../operations/admin-sessions.ts";
 import { sha256 } from "../lib/ids.ts";
 
 export const SESSION_COOKIE = "aihot_admin";
-export const SESSION_DAYS = 30;
+export { SESSION_DAYS };
 export interface AdminPrincipal {
   userId: number | null;
   name: string;
@@ -55,14 +56,6 @@ export function cookie(name: string, value: string, maxAgeSeconds: number, secur
 
 export class LoginRejected extends Error {}
 
-async function createSession(userId: number, userAgent: string | undefined, binding: string): Promise<string> {
-  const token = randomBytes(32).toString("base64url");
-  await sql`INSERT INTO admin_sessions (id_hash, user_id, csrf_token, expires_at, user_agent, auth_method, auth_binding)
-            VALUES (${sha256(token)}, ${userId}, ${randomBytes(18).toString("base64url")}, ${new Date(Date.now() + SESSION_DAYS * 86400_000)}, ${userAgent?.slice(0, 300) ?? null},
-                    'password', ${binding})`;
-  return token;
-}
-
 /** The single password admin: one row, found by its reserved address. */
 const PASSWORD_ADMIN = "admin@local";
 
@@ -93,7 +86,7 @@ export async function sessionPrincipal(cookieHeader: string | undefined): Promis
     if (row) {
       if (sessionAuthorized(row)) return { userId: row.user_id, name: row.name ?? row.email ?? `admin:${row.user_id}`, csrf: row.csrf_token, dev: false };
       // A session seen to be invalid is gone for good: restoring the old configuration does not revive it.
-      await sql`DELETE FROM admin_sessions WHERE id_hash = ${hash}`;
+      await deleteSession(hash);
     }
   }
   return devPrincipal();
@@ -107,7 +100,7 @@ export function devPrincipal(): AdminPrincipal | null {
 
 export async function endSession(cookieHeader: string | undefined) {
   const token = parseCookies(cookieHeader)[SESSION_COOKIE];
-  if (token) await sql`DELETE FROM admin_sessions WHERE id_hash = ${sha256(token)}`;
+  if (token) await deleteSession(sha256(token));
 }
 
 export function actorOf(p: AdminPrincipal): string {

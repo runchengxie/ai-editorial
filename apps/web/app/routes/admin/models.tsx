@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link } from "../../lib/link";
 import type { Route } from "./+types/models";
 import type { AdminModels } from "@aihot/contracts/admin";
 import { SITE } from "@aihot/site";

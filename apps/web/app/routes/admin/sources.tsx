@@ -1,5 +1,6 @@
 import { SITE } from "@aihot/site";
-import { Form, Link, useNavigate, useSearchParams } from "react-router";
+import { Form, useSearchParams } from "react-router";
+import { Link, useNavigate } from "../../lib/link";
 import type { Route } from "./+types/sources";
 import type { AdminSources } from "@aihot/contracts/admin";
 import { SELECTION } from "@aihot/industry/selection";

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { ADMIN, SITE } from "@aihot/site";
-import { Await, data, NavLink, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
+import { Await, data, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
+import { NavLink } from "../../lib/link";
 import type { Route } from "./+types/layout";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { NavigationProgress } from "../../components/shell/Chrome";

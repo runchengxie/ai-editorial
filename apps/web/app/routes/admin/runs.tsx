@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { SITE } from "@aihot/site";
-import { Link, useFetcher } from "react-router";
+import { useFetcher } from "react-router";
+import { Link } from "../../lib/link";
 import { useEffect } from "react";
 import type { Route } from "./+types/runs";
 import type { AdminDeliveryIssue, AdminReceiptIssue, AdminRuns } from "@aihot/contracts/admin";

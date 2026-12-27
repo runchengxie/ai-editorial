@@ -2,6 +2,12 @@
 
 [简体中文](dependency-security.zh-CN.md)
 
+## 27 December 2026
+
+The development MCP client resolved `cross-spawn` 7.0.6. The lockfile now selects 7.1.1 within the declared range. GitHub lists Windows command and argument handling fixes in [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m), [GHSA-m6qr-m48x-3xhh](https://github.com/advisories/GHSA-m6qr-m48x-3xhh) and [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f). On Linux with Node 24.22.2, a clean install, `npm ls cross-spawn`, `npm audit --include=dev` and `npm audit --omit=dev` confirmed the lockfile version and zero reported findings. Windows execution was not tested.
+
+## 19 November 2026
+
 As of 19 November 2026, the full development audit and the production-only audit both report zero findings. The [official picomatch advisory GHSA-fc5q-39xc-vjpf](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) was withdrawn on 18 November 2026. The previous five high-severity dependency nodes in the Vite chain no longer appear in npm's audit response. This is an advisory status change, not a dependency patch.
 
 The registry still reports picomatch 4.0.7 as its latest release; the advisory lists no patched release. The installed chain remains Vite 8.3.3, tinyglobby 0.2.17, fdir 6.5.0 and picomatch 4.0.7. No downgrade, dependency override or audit suppression was added. The [maintainer discussion](https://github.com/micromatch/picomatch/pull/235) disputes the vulnerability classification and warns against accepting untrusted regular-expression patterns. Withdrawal does not establish that every possible glob pattern is safe.

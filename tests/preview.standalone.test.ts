@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import Fastify from "fastify";
-import { ADMIN } from "@aihot/site";
 import { config } from "@aihot/backend/config";
 import { installModules, serverModules } from "@aihot/backend/modules";
 import { previewPrincipal } from "@aihot/backend/admin/preview";
+import { registerAdmin } from "../apps/api/src/routes/admin.ts";
 import { previewHandler, registerAdminAuth } from "../apps/api/src/routes/admin-auth.ts";
 
 const originalDev = config.devAdmin;
@@ -15,12 +15,13 @@ afterEach(() => {
   config.environmentName = originalEnvironment;
 });
 
-test("preview identity accepts a module cookie and keeps password routes absent on a site without admin pages", async () => {
+test("a module preview cookie cannot grant an admin session or administrative access", async () => {
   config.devAdmin = null;
   const viewer = { name: "reader@example.test", actor: "reader:example" };
   installModules([{ name: "example", preview: async (cookie) => cookie === "reader=valid" ? viewer : null }]);
   const app = Fastify();
   registerAdminAuth(app);
+  registerAdmin(app);
   try {
     const denied = await app.inject("/api/admin/preview");
     assert.equal(denied.statusCode, 401);
@@ -30,9 +31,16 @@ test("preview identity accepts a module cookie and keeps password routes absent 
     assert.deepEqual(accepted.json(), { name: viewer.name });
     assert.equal(accepted.headers["cache-control"], "private, no-store");
     assert.deepEqual(await previewPrincipal("reader=valid"), viewer);
-    if (!ADMIN) for (const [method, url] of [["GET", "/api/auth/login"], ["GET", "/api/auth/options"], ["GET", "/api/admin/me"], ["POST", "/api/auth/password"], ["POST", "/api/auth/logout"]] as const) {
-      assert.equal((await app.inject({ method, url })).statusCode, 404, url);
+    const headers = { cookie: "reader=valid" };
+    for (const url of ["/api/admin/page-access", "/api/admin/me", "/api/admin/sources"]) {
+      const response = await app.inject({ url, headers });
+      assert.equal(response.statusCode, 401, url);
+      assert.match(String(response.headers["cache-control"]), /no-store/);
     }
+    const login = await app.inject({ url: "/api/auth/login", headers });
+    assert.equal(login.statusCode, 302);
+    assert.match(String(login.headers.location), /^\/admin\/login[?]/);
+    assert.equal(login.headers["cache-control"], "no-store");
   } finally { await app.close(); }
 });
 
@@ -68,6 +76,12 @@ test("multiple preview providers fail installation without replacing the install
   const first = { name: "first", preview: async () => null };
   installModules([first]);
   assert.throws(() => installModules([first, { name: "second", preview: async () => null }]), /preview/i);
+  assert.throws(() => installModules([{ name: "a", admin: async () => null }, { name: "b", admin: async () => null }]), /admin/i);
+  assert.throws(() => installModules([{ name: "a", editorial: {} }, { name: "b", editorial: {} }]), /editorial/i);
+  assert.throws(() => installModules([{ name: "dup" }, { name: "dup" }]), /Duplicate module name/i);
+  assert.throws(() => installModules([{ name: "a", models: { m: { label: "M", env: "M", purposes: [] } } }, { name: "b", models: { m: { label: "M2", env: "M2", purposes: [] } } }]), /Duplicate module model step/i);
+  assert.throws(() => installModules([{ name: "a", sourceUses: { u: { label: "U" } } }, { name: "b", sourceUses: { u: { label: "U2" } } }]), /Duplicate module source use/i);
+  assert.throws(() => installModules([{ name: "a", schedules: [{ name: "s", cron: "* * * * *", run: async () => {} }] }, { name: "b", schedules: [{ name: "s", cron: "* * * * *", run: async () => {} }] }]), /Duplicate module schedule/i);
   assert.deepEqual(serverModules(), [first]);
 });
 

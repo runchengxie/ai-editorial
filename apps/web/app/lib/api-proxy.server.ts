@@ -2,6 +2,7 @@
 // development server both use it. Only end-to-end headers cross: the hop-by-hop ones (RFC 9110 §7.6.1)
 // describe one connection, and the hop to the api is a different, pooled one.
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
+import { isIP } from "node:net";
 import { API_BASE_URL } from "./api.server.ts";
 import { logError } from "./errors.server.ts";
 
@@ -14,18 +15,39 @@ function endToEnd(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name)));
 }
 
+/** Only a trusted edge can supply the last client hop and TLS state. */
+export function clientHeaders(req: IncomingMessage, trusted = false): OutgoingHttpHeaders {
+  const last = trusted ? String(req.headers["x-forwarded-for"] ?? "").split(",").at(-1)?.trim() : "";
+  const client = last && isIP(last) ? last : (req.socket.remoteAddress ?? "");
+  const proto = trusted && req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+  return { "x-forwarded-for": client, "x-real-ip": client, "x-forwarded-proto": proto };
+}
+
 /** `set` replaces headers after the filter: the proxy's own facts, which a client cannot remove. */
 export function proxyToApi(req: IncomingMessage, res: ServerResponse, set: OutgoingHttpHeaders = {}): void {
-  const headers: OutgoingHttpHeaders = { ...endToEnd(req.headers), ...set };
+  const headers: OutgoingHttpHeaders = endToEnd(req.headers);
+  // The API sees this connection as loopback. Browsers cannot request internal cache
+  // refreshes, impersonate the renderer or enable private file handoffs.
+  for (const key of Object.keys(headers)) {
+    if (key.startsWith("x-aihot-") || key.startsWith("x-forwarded-") || key === "forwarded" || key === "x-real-ip") delete headers[key];
+  }
+  Object.assign(headers, set);
   // A body without a length arrived chunked; it goes on chunked, since Node frames only some methods
   // that way by default (not DELETE, for one) and an unframed body would corrupt the pooled connection.
   if (req.headers["transfer-encoding"] && req.headers["content-length"] === undefined) headers["transfer-encoding"] = "chunked";
-  const upstream = httpRequest({ hostname: API.hostname, port: API.port, path: req.url, method: req.method, headers }, (up) => {
+  const upstream = httpRequest({ hostname: API.hostname, port: API.port, path: req.url, method: req.method, headers, timeout: 60_000 }, (up) => {
     res.writeHead(up.statusCode ?? 502, endToEnd(up.headers));
+    up.once("error", () => res.destroy());
     up.pipe(res);
   });
+  res.once("close", () => { if (!res.writableEnded) upstream.destroy(); });
+  req.once("aborted", () => upstream.destroy());
+  upstream.once("timeout", () => upstream.destroy(new Error("api proxy timeout")));
   upstream.on("error", (error) => {
+    if (req.aborted || res.destroyed) return;
     logError(error, { msg: "api proxy request failed", method: req.method, path: req.url });
+    if (res.headersSent) return res.destroy();
+    res.setHeader("Cache-Control", "private, no-store");
     res.statusCode = 502;
     res.end("api unavailable");
   });

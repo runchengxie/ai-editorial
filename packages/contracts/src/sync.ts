@@ -3,6 +3,18 @@
 // by entry and the later change wins, so a device that was offline cannot undo a newer change made elsewhere, and a
 // first sign-in drops nothing from either side.
 
+/** A reader's saved article, as kept in browser storage and carried in the account's stars. */
+export interface StarredItem {
+  id: string;
+  title: string;
+  summary: string | null;
+  sourceName: string;
+  savedAt: string;
+  publishedAt: string | null;
+  score: number | null;
+  aiSelected: boolean;
+}
+
 export interface Entry<T> {
   /** When this state was set, in ms. */
   t: number;
@@ -70,4 +82,10 @@ export interface Collection<Local, Part> {
   /** How many there are, for the account panel: "23 条收藏". */
   count: (value: Local) => number;
   unit: string;
+  /**
+   * For a collection that keeps, with its data, the account the data belongs to: called as a page starts, after each
+   * sync and when another page signs a reader in or out, to set that right where a page that did not know the
+   * collection did it (it writes no owner, and clears only what it knew of).
+   */
+  settle?: () => void;
 }

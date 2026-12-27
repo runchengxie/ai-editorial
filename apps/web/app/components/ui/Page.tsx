@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Link } from "react-router";
 import { IconChevronRight } from "../icons";
+import { IntentLink } from "./IntentLink";
 
 /**
  * The reading template, one of the site's two page widths (the other is the full-width feeds and
@@ -13,8 +13,17 @@ export function ReadingLayout({ children, aside }: { children: ReactNode; aside?
   return (
     <div className="mx-auto grid max-w-[var(--page-max-reading)] gap-8 pb-14 pt-5 lg:pt-0 side:grid-cols-[minmax(0,1fr)_300px] side:gap-10 2xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">{children}</div>
-      {aside && <aside className="min-w-0 space-y-4 side:sticky side:top-6 side:self-start">{aside}</aside>}
+      {aside && <ReadingAside>{aside}</ReadingAside>}
     </div>
+  );
+}
+
+/** Stays in view beside the text, and scrolls on its own when taller than the window; the 4px around the cards keeps
+ *  their shadows from being cut. */
+function ReadingAside({ children }: { children: ReactNode }) {
+  const [box, overscroll] = useContainedScroll<HTMLElement>();
+  return (
+    <aside ref={box} data-scroll-top="" className={`scrollbar-thin min-w-0 space-y-4 side:sticky side:top-5 side:-m-1 side:max-h-[calc(100vh-2.5rem)] side:self-start side:overflow-y-auto side:p-1 ${overscroll}`}>{children}</aside>
   );
 }
 
@@ -31,13 +40,13 @@ export function ArticleLayout({ children, left, right }: { children: ReactNode; 
   return (
     <div className="mx-auto grid max-w-[var(--page-max-reading)] grid-cols-[minmax(0,1fr)] side:grid-cols-[minmax(0,1fr)_240px] side:gap-x-12 2xl:grid-cols-[minmax(200px,1fr)_minmax(0,760px)_minmax(200px,1fr)] 2xl:gap-x-12">
       <aside className="hidden 2xl:block">
-        <div ref={leftRail} className={`scrollbar-thin sticky top-6 flex max-h-[calc(100vh-3rem)] max-w-[260px] flex-col space-y-8 overflow-y-auto ${leftOverscroll}`}>{left}</div>
+        <div ref={leftRail} data-scroll-top="" className={`scrollbar-thin sticky top-6 flex max-h-[calc(100vh-3rem)] max-w-[260px] flex-col space-y-8 overflow-y-auto ${leftOverscroll}`}>{left}</div>
       </aside>
       <div className="min-w-0">
         <div className="mx-auto max-w-[760px]">{children}</div>
       </div>
       <aside className="hidden side:block">
-        <div ref={rightRail} className={`scrollbar-thin sticky top-6 ml-auto flex max-h-[calc(100vh-3rem)] max-w-[260px] flex-col space-y-8 overflow-y-auto ${rightOverscroll}`}>{right}</div>
+        <div ref={rightRail} data-scroll-top="" className={`scrollbar-thin sticky top-6 ml-auto flex max-h-[calc(100vh-3rem)] max-w-[260px] flex-col space-y-8 overflow-y-auto ${rightOverscroll}`}>{right}</div>
       </aside>
     </div>
   );
@@ -86,13 +95,14 @@ export function AsideCard({ title, children, className = "" }: { title: ReactNod
   );
 }
 
-/** "完整榜单 →" style link used in card headers. */
-export function MoreLink({ to, children }: { to: string; children: ReactNode }) {
+/** "完整榜单 →" style link used in card headers and action footers; `className` adds layout or hit-area rules. */
+export function MoreLink({ to, children, size = "sm", className = "" }: { to: string; children: ReactNode; size?: "sm" | "md"; className?: string }) {
+  const tone = size === "md" ? "gap-1 text-ui-label font-medium" : "gap-0.5 text-ui-caption font-semibold";
   return (
-    <Link viewTransition to={to} className="inline-flex items-center gap-0.5 whitespace-nowrap text-ui-caption font-semibold text-accent hover:text-accent-ink">
+    <IntentLink viewTransition to={to} className={`inline-flex items-center whitespace-nowrap text-accent transition-colors hover:text-accent-ink ${tone} ${className}`}>
       {children}
-      <IconChevronRight size={13} />
-    </Link>
+      <IconChevronRight size={size === "md" ? 14 : 13} />
+    </IntentLink>
   );
 }
 

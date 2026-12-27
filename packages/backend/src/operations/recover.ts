@@ -2,6 +2,7 @@
 // A primary already handed to a backup stays unknown for billing; only its backup may need recovery.
 import { audit, Conflict } from "../audit.ts";
 import { sql } from "../db.ts";
+import { invalidateEnglishIdleMark } from "../editorial/english.ts";
 import { resumeAfterRelease } from "../jobs/content.ts";
 import { sweepUngrouped } from "../jobs/events.ts";
 import { retryReleasedReceiptJobs } from "../jobs/queue.ts";
@@ -9,16 +10,16 @@ import { closeInterruptedRuns } from "../jobs/runs.ts";
 import { markStaleDeliveries } from "../notify/deliver.ts";
 import { markStalePendingReceipts, releaseUnknownReceipt } from "../providers/receipts.ts";
 
-export const AUTO_RELEASE_NOTE = "自动放行：结果未知超过 30 分钟，未核对是否计费";
-
-async function release(id: number, error: string, actor: string, note: string, billed: boolean | null, autoReleased = false) {
-  return sql.begin(async (tx) => {
-    const receipt = await releaseUnknownReceipt(tx, id, error, { autoReleased });
+async function release(id: number, error: string, actor: string, note: string, billed: boolean | null) {
+  const released = await sql.begin(async (tx) => {
+    const receipt = await releaseUnknownReceipt(tx, id, error);
     if (!receipt) return null;
     const requeued = await resumeAfterRelease(receipt, tx);
     await audit(actor, "receipt.release", `receipt:${id}`, note, { status: "unknown" }, { status: "failed", billed, requeued }, { db: tx });
     return { id, status: "failed", subject: receipt.subject, purpose: receipt.purpose, requeued };
   });
+  if (released) invalidateEnglishIdleMark();
+  return released;
 }
 
 /** Record verified billing, or explicitly unknown billing for an authorized manual recovery. */

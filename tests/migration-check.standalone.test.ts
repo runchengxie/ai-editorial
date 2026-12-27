@@ -41,8 +41,30 @@ test("new module migrations are checked even when untracked or named below the c
   rmSync(path.join(root, "packages/example/migrations/0055_unsafe.sql"));
   write("packages/example/migrations/0055_safe.sql", "CREATE INDEX CONCURRENTLY IF NOT EXISTS example_idx ON example (id);");
   assert.deepEqual(checkMigrations(root, "HEAD"), []);
+  rmSync(path.join(root, "packages/example/migrations/0055_safe.sql"));
+  write("packages/example/migrations/0055_blob.sql", "ALTER TABLE example ADD COLUMN IF NOT EXISTS snapshot_text text;");
+  assert.match(checkMigrations(root, "HEAD").join("\n"), /example\.snapshot_text/);
+  rmSync(path.join(root, "packages/example/migrations/0055_blob.sql"));
 });
 
+test("deployed SQL stays with the owning package even if its bytes match", () => {
+  const initial = "packages/retired/migrations/0056_retired_mod.sql";
+  const relocated = "packages/ops/migrations/0056_retired_mod.sql";
+  const sql = "CREATE TABLE IF NOT EXISTS retired_mod (id int);";
+  write(initial, sql);
+  git("add", initial);
+  git("commit", "-qm", "add retired module migration");
+  rmSync(path.join(root, initial));
+  try {
+    for (const content of [sql, sql + "\n"]) {
+      write(relocated, content);
+      assert.match(checkMigrations(root, "HEAD").join("\n"), /0056_retired_mod\.sql: deployed migrations are immutable/);
+    }
+  } finally {
+    rmSync(path.join(root, relocated));
+    git("restore", initial);
+  }
+});
 
 test("layout moves preserve history only at the matching destination with identical SQL", () => {
   const legacy = "database/migrations/0001_history.sql";

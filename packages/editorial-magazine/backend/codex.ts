@@ -2,12 +2,12 @@ import {execFile} from 'node:child_process';
 import {mkdir,writeFile,readFile,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
 import {z} from 'zod';
-import {config} from '@aihot/backend/config';
+import {modelCallsEnabled} from '@aihot/backend/config';
 import {paidRequest,ModelUnavailableError} from '@aihot/backend/providers/receipts';
 import {draftSchema,type Draft} from '../contracts.ts';
 export type Launch=()=>Promise<{data:unknown;usage:Record<string,unknown>|null}>;
 export async function codexJson(subject:string,prompt:string,launch?:Launch){
- if(!config.modelCallsEnabled)throw new ModelUnavailableError('Codex model calls are disabled');
+ if(!modelCallsEnabled())throw new ModelUnavailableError('Codex model calls are disabled');
  const model=process.env.CODEX_MODEL||'gpt-6.1-sol';
  return paidRequest({service:'codex-cli',model,purpose:'magazine-compose',subject,
   identity:{prompt,model,version:'magazine-v1'},requestSummary:{promptChars:prompt.length,promptVersion:'magazine-v1',transport:'codex-exec'}},

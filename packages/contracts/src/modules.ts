@@ -12,7 +12,7 @@ export interface ModulePage {
   id?: string;
   /**
    * Not public yet: served at /preview/<path> to previewers (signed-in admins or people approved by a site module), 404 to everyone else (its loader uses
-   * the web app's grayGet). Launching a page is deleting this, with what else skill launch-aihot-feature lists.
+   * the web app's grayGet). Launching a page is deleting this, reading public data instead, and adding its public entries.
    */
   gray?: true;
   /**
@@ -22,6 +22,8 @@ export interface ModulePage {
   admin?: true;
   /** An admin page's name in the back office's sidebar. */
   nav?: string;
+  /** Also served in English at /en/<path>: the page's reader-facing text is written in both languages (apps/web/app/lib/i18n.ts). */
+  en?: true;
 }
 
 /** Pages that share a layout route. */
@@ -34,6 +36,8 @@ export interface ModuleLayout {
 export interface ModuleDeclaration {
   /** Its folder under packages/. */
   name: string;
+  /** Publish this module’s public pages and their redirects in both languages. */
+  en?: true;
   /** Public pages, beside the engine's. */
   pages?: Array<ModulePage | ModuleLayout>;
   /** Matched after the engine's redirects, in this order. */

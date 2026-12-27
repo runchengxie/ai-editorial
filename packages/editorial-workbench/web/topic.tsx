@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { MaterialPreview } from "./material-preview.tsx";
-import { maxNotes } from "./materials.ts";
+import { maxNotes } from "../shared/materials.ts";
 import { BEIJING_TIMEZONE } from "@aihot/contracts/time";
-import { data, Link } from "react-router";
+import { data } from "react-router";
+import { Link } from "./shared.tsx";
 import {
   adminPageGet,
   GRAY_HEADERS,

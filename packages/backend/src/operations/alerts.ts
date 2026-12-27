@@ -4,43 +4,70 @@
 //   today — money at risk or only the owner can act: sent at once, repeated at most daily, recovery reported.
 //   later — other follow-ups: one 09:00 list a day for the agent (the owner's only without one). A source's follow-up is
 //           closed on its own: a fix removes it, and one judged not worth fixing is closed with a reason.
+// A problem that turns more urgent is told at once; one with Finding.once is not repeated otherwise. One that comes
+// and goes (Finding.settles) is over only after staying gone that long; back sooner, it is the same incident and
+// nothing new is sent.
+// What nobody here can act on (Finding.tellAfter, a provider's outage) is told once, when it has lasted that long,
+// and its recovery only if it was told.
 // A finding with agentOnly is still now or today, but it only wakes the agent: nothing is sent when it
 // opens, nothing is sent when it clears, and it stays off the 09:00 digest.
 // With an agent taking the alerts (notify/agent.ts), a now or today problem that is not the owner's own
-// (Finding.owner) is handed to the agent instead. The owner hears of it when the same problem is handed over
-// a third time in a day, or when it is still open HANDED_MS after the handoff, and from then on as above;
-// an incident the agent judged not a fault (holdAlert) is not told before its hold ends. The agent is not
-// woken for what is the owner's alone (owner "only" or "private"). While the channel to the agent fails, the owner hears everything again.
-// The shared hub owns serial execution and retry; accepted events are never dispatched again here.
+// (Finding.owner) is handed to the agent instead, and once more if it is still open HANDED_MS later and the owner
+// was not told of it meanwhile: the first round has long ended by then. The owner hears of it when the same problem
+// comes back for a third time in a day, or when it is still open AGAIN_MS after the second handoff, with the
+// reminders above but no recovery: ending it was the agent's work, not the owner's. An incident the agent holds
+// (holdAlert: judged not a fault, waiting for the owner's answer to its card, or for a booked recheck) is not handed
+// over again (unless that was already on its way), told or repeated before the hold ends; the hub's receipts do not
+// come back here, so the agent places the hold itself, and what the owner is then told does not say whether the
+// agent is still on it. The agent is not woken for what is the owner's alone (owner "only" or "private"). While the
+// channel to the agent fails, the owner hears everything again, recoveries included.
+// The shared hub owns serial execution and retry; an accepted event is never dispatched again here (an incident
+// handed over once more is an event of its own).
 // Delivery goes through sendAlert (alert webhook or ops chat, internal-chat fallback; off unless FEISHU_INTERNAL_ENABLED).
+import { collectionEnabled, modelCallsEnabled } from "../config.ts";
 import { randomUUID } from "node:crypto";
 import { addDays, beijingAt, beijingDate, beijingDay, beijingStamp, isValidDate } from "@aihot/contracts/time";
 import { ALERTS, EDITION_TIMES } from "@aihot/site";
 import { audit } from "../audit.ts";
+import { NOTHING_TO_JUDGE } from "../content/materials.ts";
 import { sql } from "../db.ts";
 import { agentConfigured, agentTransportFindings, flushAgentEvents, handoffs, wakeAgent, wakeDigest } from "../notify/agent.ts";
-import { duration, formatAlert, formatRecovery, formatReturn, sendAlert, type Finding, type Level } from "../notify/feishu.ts";
+import { duration, formatAlert, formatRecovery, formatReturn, type Finding, type FollowUp, type Level } from "../lib/alerts.ts";
+import { sendAlert } from "../notify/feishu.ts";
+import { wrongFigures } from "../editorial/figures.ts";
 import { stepsOnService } from "../editorial/models.ts";
-import { backupConfigured } from "./backup.ts";
+import { backupConfigured, lastBackupStatus } from "./backup.ts";
 import { GROUPING_WARN_AFTER_MS, waitingSelectedNews } from "./grouping.ts";
+import { currentSignals } from "../events/hot.ts";
 import { upstreamFindings } from "../media/upstream.ts";
 import { serverModules } from "../modules.ts";
-import { awaitingRelease, providerAccessRefused } from "../providers/receipts.ts";
+import { ACCESS_RETRIES_EXHAUSTED, ACCESS_RETRY_INTERRUPTED, awaitingRelease, providerAccessRefused, settleInterruptedAccessRetries } from "../providers/receipts.ts";
+import { evidenceCondition, listedCondition, selectedCondition } from "../publication/scope.ts";
 import { SOURCE_PROBLEMS, sourceHealth } from "../sources/health.ts";
 
 const REPEAT_MS: Record<Exclude<Level, "later">, number> = { now: 3600_000, today: 24 * 3600_000 };
 /**
- * How long the agent has a problem before the owner hears of it too: readers affected now, the first hourly
+ * How long the agent has a problem before it is handed over once more: readers affected now, the first hourly
  * reminder; otherwise time to ship a fix and retry it once (10-19..10-21 the agent closed its alerts within 25 minutes).
  */
 const HANDED_MS: Record<Exclude<Level, "later">, number> = { now: 3600_000, today: 3 * 3600_000 };
+/** How long it has one handed over once more. On 12-25, of its last 120 rounds 95% began within 14 minutes and the longest took 25. */
+const AGAIN_MS = 3600_000;
 /** The handoff that tells the owner a problem keeps coming back, counted over a day; told at most once a day. */
 const RETURNS = 3;
 const DAY_MS = 86_400_000;
+const LEVEL_RANK: Record<Level, number> = { later: 0, today: 1, now: 2 };
+/** Something running out that is nearer its end than last told. */
+const nearer = (open: AlertEntry | undefined, f: Finding) => f.stage !== undefined && open?.stage !== undefined && f.stage < open.stage;
+/**
+ * An open problem told at one level that now needs a more urgent one (a provider's fault turning into the site's own),
+ * told as the agent's to end that is now the owner's (part of the site down, then all of it), or nearer its end.
+ */
+const escalated = (open: AlertEntry, f: Finding) =>
+  (!!open.level && LEVEL_RANK[f.level] > LEVEL_RANK[open.level]) || (!!open.agentHas && !!f.owner) || nearer(open, f);
 
-// Valves default off: read at call time, only an explicit "true" turns them on.
-const collecting = () => process.env.COLLECT_ENABLED === "true";
-const modelsOn = () => process.env.MODEL_CALLS_ENABLED === "true";
+// Read at call time: only an explicit "true" enables model alerts.
+const modelsOn = modelCallsEnabled;
 /**
  * How long the site may go without a new article before it counts as stalled (ALERT_QUIET_MINUTES, else
  * the site's own setting; small source lists are quieter), and how long while editorial fetches keep
@@ -53,10 +80,11 @@ const QUIET_FETCHING_MINUTES = Math.min(Math.max(ALERTS.quietWhileFetchingMinute
 type FindingWithCoverage = Finding & { coveredSourceFailures?: string[] };
 type Check = (now: number, open: AlertState) => Promise<FindingWithCoverage[]>;
 
-/** Everything checked every round, in the order the findings are listed. */
-const CHECKS: Check[] = [
+/** Checks that can open, downgrade or recover an incident during the ten-minute round. */
+const INCIDENT_CHECKS: Check[] = [
   // Readers affected now
   contentCollection,
+  editorialXEmpty,
   sourcesFailing,
   selectedGrouping,
   contentProcessing,
@@ -67,11 +95,17 @@ const CHECKS: Check[] = [
   backupAge,
   upstreamFindings,
   moduleAlerts,
-  // Follow-ups
+  agentTransportFindings,
+];
+
+/** The full list also includes work only read by the digest and on-demand operations pages. */
+const ALL_CHECKS: Check[] = [
+  ...INCIDENT_CHECKS,
   sourceFollowUps,
+  missedHotStories,
+  wrongFigures,
   baiduPushFailing,
   unknownOutcomes,
-  agentTransportFindings,
   waitingQueues,
   moduleFollowUps,
 ];
@@ -81,11 +115,10 @@ export async function collectFindings(now = Date.now(), open?: AlertState): Prom
   return withoutCoveredFindings(await readFindings(now, open));
 }
 
-async function readFindings(now: number, open?: AlertState): Promise<FindingWithCoverage[]> {
+async function readFindings(now: number, open?: AlertState, checks = ALL_CHECKS): Promise<FindingWithCoverage[]> {
   const announced = open ?? await alertState();
-  const out: FindingWithCoverage[] = [];
-  for (const check of CHECKS) out.push(...(await check(now, announced)));
-  return out;
+  const batches = await Promise.all(checks.map((check) => check(now, announced)));
+  return batches.flat();
 }
 
 function withoutCoveredFindings(findings: FindingWithCoverage[]): Finding[] {
@@ -96,14 +129,18 @@ function withoutCoveredFindings(findings: FindingWithCoverage[]): Finding[] {
 // Content flow, judged by outcome: whatever broke (worker, egress proxy, models, queues), readers see
 // a site that stops changing. Its persisted backlog survives worker restarts and paused valves.
 async function contentCollection(now: number, open: AlertState): Promise<Finding[]> {
-  if (!collecting() && !open["content.collect"]) return [];
+  if (!collectionEnabled() && !open["content.collect"]) return [];
   const [last] = await sql<{ at: Date | null }[]>`SELECT max(a.discovered_at) AS at FROM articles a
     JOIN sources s ON s.id = a.source_id WHERE s.participation_mode = 'editorial' AND a.discovered_at > now() - interval '1 day'`;
   const quietFor = last?.at ? now - last.at.getTime() : Infinity;
   if (quietFor <= QUIET_MINUTES * 60_000) return [];
-  // Fetches still succeeding with nothing new is the sources being quiet, not collection stopping.
-  const [fetching] = quietFor <= QUIET_FETCHING_MINUTES * 60_000 ? await sql`SELECT 1 FROM fetch_runs f JOIN sources s ON s.id = f.source_id
-    WHERE s.participation_mode = 'editorial' AND f.status = 'ok' AND f.started_at > ${new Date(now - QUIET_MINUTES * 60_000)} LIMIT 1` : [];
+  // Fetches still succeeding with nothing new (including unchanged 304 heartbeats on sources.last_ok_at) is the sources being quiet, not collection stopping.
+  const quietSince = new Date(now - QUIET_MINUTES * 60_000);
+  const [fetching] = quietFor <= QUIET_FETCHING_MINUTES * 60_000 ? await sql`SELECT 1 WHERE
+    EXISTS (SELECT 1 FROM fetch_runs f JOIN sources s ON s.id = f.source_id
+      WHERE s.participation_mode = 'editorial' AND f.status = 'ok' AND f.started_at > ${quietSince})
+    OR EXISTS (SELECT 1 FROM sources s
+      WHERE s.enabled AND s.participation_mode = 'editorial' AND s.health = 'ok' AND s.last_ok_at > ${quietSince})` : [];
   if (fetching) return [];
   // A site without an enabled source has nothing to collect.
   const [anySource] = await sql`SELECT 1 FROM sources WHERE enabled AND participation_mode = 'editorial' LIMIT 1`;
@@ -124,6 +161,55 @@ async function contentCollection(now: number, open: AlertState): Promise<Finding
 }
 
 /**
+ * Editorial X fetching well and bringing in almost nothing. On 2026-12-05 X changed what its search returns:
+ * every request still succeeded, original posts stopped coming in for a day, and no check noticed, because the
+ * other channels kept the site moving (contentCollection). Articles are counted over half a day against the same
+ * hours of the three weeks before, so the fetch interval and the day of the week do not matter. Replayed on
+ * 2026-11-22..12-22 the count alone was this low twice: that day, and in SocialData's outage of 12-20, when the
+ * fetches themselves failed and sourcesFailing already had it. X only: over a public holiday web pages and
+ * feeds go this quiet by themselves.
+ */
+const X_EMPTY_WINDOW_MS = 12 * 3600_000;
+const X_EMPTY_SHARE = 0.2;
+/** Where half a day usually brings in fewer than this, an empty one can be chance. */
+const X_EMPTY_MIN_USUAL = 10;
+const X_EMPTY_PREFIX = "content.x-empty:";
+
+async function editorialXEmpty(now: number, open: AlertState): Promise<Finding[]> {
+  if (!collectionEnabled()) return [];
+  const at = new Date(now);
+  const from = new Date(now - X_EMPTY_WINDOW_MS);
+  const editorialX = sql`s.kind = 'x_search' AND s.participation_mode = 'editorial'`;
+  const [articles] = await sql<{ recent: number; usual: number }[]>`
+    SELECT max(n) FILTER (WHERE week = 0) AS recent, percentile_disc(0.5) WITHIN GROUP (ORDER BY n) FILTER (WHERE week > 0) AS usual
+    FROM (SELECT week, (SELECT count(*)::int FROM articles a JOIN sources s ON s.id = a.source_id
+        WHERE ${editorialX} AND NOT a.backfill AND a.discovered_at > ${from}::timestamptz - week * interval '7 days'
+          AND a.discovered_at <= ${at}::timestamptz - week * interval '7 days') AS n
+      FROM generate_series(0, 3) AS week) counted`;
+  const { recent, usual } = articles!;
+  if (usual < X_EMPTY_MIN_USUAL || recent >= usual * X_EMPTY_SHARE) return [];
+  const [fetches] = await sql<{ ok: number; total: number }[]>`
+    SELECT count(*) FILTER (WHERE f.status = 'ok')::int AS ok, count(*)::int AS total
+    FROM fetch_runs f JOIN sources s ON s.id = f.source_id
+    WHERE ${editorialX} AND f.status IN ('ok', 'failed') AND f.started_at > ${from} AND f.started_at <= ${at}`;
+  const { ok, total } = fetches!;
+  if (ok * 2 <= total) return [];
+  return [{
+    // The wake's id is the key: one per incident, kept while it is open.
+    key: Object.keys(open).find((key) => key.startsWith(X_EMPTY_PREFIX)) ?? `${X_EMPTY_PREFIX}${at.toISOString()}`,
+    level: "today",
+    agentOnly: true,
+    agentType: "alert.today",
+    title: "X 编辑信源抓取都成功，却几乎没有新内容",
+    impact: "读者看不到这些账号的新内容",
+    heals: "不会，多半是对方改了搜索返回的内容",
+    action: "由运维排查",
+    detail: `近 12 小时编辑类 X 信源只收进 ${recent} 篇，前三周同一时段的中位数是 ${usual} 篇；同期抓取 ${total} 次，成功 ${Math.round((ok / total) * 100)}%。先挑几个账号对照 X 网页，看搜索还返不返回原创帖；查询和解析在 packages/backend/src/sources/x.ts`,
+    settles: X_EMPTY_WINDOW_MS,
+  }];
+}
+
+/**
  * Many sources failing at once points at the site's way out, not at the sources: the site keeps changing
  * with what still works, so the stall above stays quiet. Each enabled source counts by its latest fetch,
  * however long ago: a failing one waits hours before it is fetched again, and collection may be paused or the
@@ -132,16 +218,26 @@ async function contentCollection(now: number, open: AlertState): Promise<Finding
  * at no other time more than 11.5%. Fewer than 50 failing sources are each one's own follow-up.
  * A provider's own server error (`<service> HTTP 5xx:`, receipts.ts assertAccepted) proved the way out works:
  * 2026-11-21 SocialData's search answered 500 for hours while every website fetched, and its X accounts alone
- * were half the sources. Such an outage is told once and then daily: nobody here can make it heal sooner, but only
- * when the provider's errors are many on their own; a few of them must not relabel a failing way out. A 4xx
- * (a refused key, a used-up budget) is ours to fix and stays in the hourly count.
+ * were half the sources. Such an outage is told once it has lasted a day. Apply the overall threshold to open the
+ * incident, then attribute it: when the other failures are below the minimum for a group alert, they stay
+ * individual follow-ups and a provider-sized group can explain the incident. On 2026-11-25, 138 SocialData
+ * errors and one unrelated timeout out of 922 sources otherwise looked like an outage of our own connection.
+ * A 4xx (a refused key, a used-up budget) stays in the non-provider count.
  */
 const FAILING_SHARE = 0.15;
 const FAILING_SOURCES = 50;
+/**
+ * A provider's outage comes and goes, and nobody here can end it: the owner hears once it has lasted a day, and
+ * back within twelve hours it is the same outage. Replayed on 2026-11-22..12-22, when SocialData kept failing
+ * and coming back, that is one message a long outage and one when it is over; settling after three hours would
+ * have said "recovered" on 11-23 twenty minutes before it failed again.
+ */
+const PROVIDER_OUTAGE_SETTLES_MS = 12 * 3600_000;
+const PROVIDER_OUTAGE_TOLD_AFTER_MS = DAY_MS;
 const PROVIDER_ANSWER = "^([a-z_]+) HTTP 5[0-9]{2}:";
 
 async function sourcesFailing(now: number, open: AlertState): Promise<FindingWithCoverage[]> {
-  if (!collecting() && !open["content.fetch"]) return [];
+  if (!collectionEnabled() && !open["content.fetch"] && !open["content.provider"]) return [];
   const latest = sql`SELECT s.id, r.status, r.error, r.started_at FROM sources s CROSS JOIN LATERAL (
       SELECT status, error, started_at FROM fetch_runs f
       WHERE f.source_id = s.id AND f.status IN ('ok', 'failed') AND f.started_at <= ${new Date(now)}
@@ -153,12 +249,14 @@ async function sourcesFailing(now: number, open: AlertState): Promise<FindingWit
   const many = (n: number) => n >= FAILING_SOURCES && n >= r!.fetched * FAILING_SHARE;
   if (!r || !many(r.failing)) return [];
   const answered = r.answered ?? [];
+  const otherFailures = r.failing - answered.length;
+  const providerOutage = many(answered.length) || (answered.length >= FAILING_SOURCES && otherFailures < FAILING_SOURCES);
   const errors = await sql<{ error: string; n: number; first: Date }[]>`
     SELECT left(coalesce(error, ''), 120) AS error, count(*)::int AS n, min(started_at) AS first FROM (${latest}) l
     WHERE status = 'failed' GROUP BY 1 ORDER BY 2 DESC`;
   const detail = `失败信源占 ${Math.round((r.failing / r.fetched) * 100)}%（门槛 ${FAILING_SHARE * 100}% 且至少 ${FAILING_SOURCES} 个），其中服务商回了错误的 ${answered.length} 个；常见错误：${errors.slice(0, 3).map((e) => `${e.error || "（无）"} ×${e.n}`).join("；")}`;
   const since = new Date(Math.min(...errors.map((e) => e.first.getTime())));
-  if (many(r.failing - answered.length) || !many(answered.length)) return [{
+  if (many(otherFailures) || !providerOutage) return [{
     key: "content.fetch",
     level: "now",
     title: "大量信源抓取失败，这些信源的新文章进不来",
@@ -168,19 +266,23 @@ async function sourcesFailing(now: number, open: AlertState): Promise<FindingWit
     detail,
     since,
   }];
-  const services = [...new Set(errors.map((e) => e.error.match(new RegExp(PROVIDER_ANSWER))?.[1]).filter((s): s is string => !!s))];
+  const providerError = new RegExp(PROVIDER_ANSWER);
+  const services = [...new Set(errors.map((e) => e.error.match(providerError)?.[1]).filter((s): s is string => !!s))];
   const names = services.map(providerName).join("、");
   const stops = services.map((s) => provider(s)?.stops).filter(Boolean).join("，");
   return [{
-    key: "content.fetch",
+    // Not the key of our own connection failing: each has its own clock, and what was told of one says nothing of the other.
+    key: "content.provider",
     level: "today",
     owner: "only",
     title: `${names} 出故障，${stops || "经它抓取的信源进不来"}`,
-    impact: `最近抓取过的 ${r.fetched} 个信源里，${r.failing} 个最近一次抓取失败，其中 ${answered.length} 个是 ${names} 那边出错，读者暂时看不到它们的新内容`,
+    impact: `最近抓取过的 ${r.fetched} 个信源里，${r.failing} 个最近一次抓取失败，其中 ${answered.length} 个是 ${names} 那边出错，受影响信源的新内容暂时进不来`,
     heals: `会，${names} 恢复后按排程重新抓取，这段时间的新内容会晚到`,
     action: "不用处理，是对方的故障；恢复后会再发一条通知",
     detail,
-    since,
+    // No `since`: a source still waiting out its backoff may have failed long before the outage.
+    tellAfter: PROVIDER_OUTAGE_TOLD_AFTER_MS,
+    settles: PROVIDER_OUTAGE_SETTLES_MS,
     // The provider alert already covers these failures. Other errors and other problems on the same
     // source still need their own follow-up (2026-11-23: 55 copies of a single SocialData outage).
     coveredSourceFailures: answered.map(id => `sources.failing.${id}`),
@@ -188,7 +290,7 @@ async function sourcesFailing(now: number, open: AlertState): Promise<FindingWit
 }
 
 /** Processing is checked while collection and models run, and while either of its incidents is open. */
-const watchingProcessing = (open: AlertState) => (collecting() && modelsOn()) || !!open["content.grouping"] || !!open["content.process"];
+const watchingProcessing = (open: AlertState) => (collectionEnabled() && modelsOn()) || !!open["content.grouping"] || !!open["content.process"];
 
 async function selectedGrouping(now: number, open: AlertState): Promise<Finding[]> {
   if (!watchingProcessing(open)) return [];
@@ -222,12 +324,15 @@ async function contentProcessing(now: number, open: AlertState): Promise<Finding
   const failedAfter = new Date(detectedAt - 3 * 3600_000);
   const unfinished = sql`(processing_state = 'new' AND discovered_at > ${waitingAfter} AND discovered_at < ${waitingBefore})
     OR (processing_state = 'failed' AND discovered_at > ${failedAfter})`;
-  const [p] = await sql<{ waiting: number; failed: number; oldest: Date | null }[]>`
+  const [p] = await sql<{ waiting: number; failed: number; unreadable: number; oldest: Date | null }[]>`
     SELECT count(*) FILTER (WHERE processing_state = 'new')::int AS waiting,
            count(*) FILTER (WHERE processing_state = 'failed')::int AS failed,
+           count(*) FILTER (WHERE processing_state = 'failed' AND processing_error = ${NOTHING_TO_JUDGE})::int AS unreadable,
            min(discovered_at) FILTER (WHERE processing_state = 'new') AS oldest
     FROM articles WHERE ${unfinished}`;
-  if (p!.waiting < 10 && p!.failed < 20 && !(incident && p!.waiting + p!.failed > 0)) return [];
+  // Many pages unreadable at once are an outage; the odd one (a paywall) may never open, so on its own it
+  // does not keep an incident from closing.
+  if (p!.waiting < 10 && p!.failed < 20 && !(incident && p!.waiting + p!.failed > p!.unreadable)) return [];
   const errors = await sql<{ error: string; n: number }[]>`
     SELECT left(coalesce(processing_error, '（无）'), 120) AS error, count(*)::int AS n FROM articles
     WHERE (${unfinished}) AND processing_error IS NOT NULL
@@ -270,16 +375,16 @@ async function refusedDeliveries(now: number, open: AlertState): Promise<Finding
 
 async function backupAge(now: number): Promise<Finding[]> {
   if (!backupConfigured()) return [];
-  const [b] = await sql<{ value: { at: string; uploaded: boolean; filesError?: string } }[]>`SELECT value FROM settings WHERE key = 'backup.last'`;
+  const last = await lastBackupStatus();
   // A failed archive updates backup.last too. Reuse the run history so repeated failures cannot
   // reset the age; before the first success, count from the first attempt rather than from now.
   const [runs] = await sql<{ last_ok: Date | null; first_attempt: Date | null }[]>`
     SELECT max(finished_at) FILTER (WHERE status = 'ok') AS last_ok, min(started_at) AS first_attempt
     FROM job_runs WHERE job = 'ops.backup'`;
-  const lastOk = Math.max(runs?.last_ok?.getTime() ?? 0, b?.value.uploaded ? Date.parse(b.value.at) : 0);
+  const lastOk = Math.max(runs?.last_ok?.getTime() ?? 0, last?.uploaded ? Date.parse(last.at) : 0);
   const since = lastOk || runs?.first_attempt?.getTime() || now;
   const age = now - since;
-  const state = b?.value.filesError ? `数据库已上传，附件打包失败：${b.value.filesError}` : b?.value.uploaded === false ? "未上传" : "";
+  const state = last?.filesError ? `数据库已上传，附件打包失败：${last.filesError}` : last?.uploaded === false ? "未上传" : "";
   if (age > 50 * 3600_000) {
     return [{
       key: "backup.failed",
@@ -292,8 +397,8 @@ async function backupAge(now: number): Promise<Finding[]> {
       since: new Date(since),
     }];
   }
-  if (!b || !b.value.uploaded || age > 30 * 3600_000) {
-    return [{ key: "backup.stale", level: "later", title: "数据库备份超过一天没成功", detail: b ? `最近一次 ${beijingStamp(b.value.at)}${state ? `（${state}）` : ""}；看 ops.backup` : "还没有成功的备份记录" }];
+  if (!last || !last.uploaded || age > 30 * 3600_000) {
+    return [{ key: "backup.stale", level: "later", title: "数据库备份超过一天没成功", detail: last ? `最近一次 ${beijingStamp(last.at)}${state ? `（${state}）` : ""}；看 ops.backup` : "还没有成功的备份记录" }];
   }
   return [];
 }
@@ -303,7 +408,7 @@ async function backupAge(now: number): Promise<Finding[]> {
  * verification does not heal, while Baidu answering "please retry later" for an hour does. Readers see
  * nothing; new pages reach Baidu later, so it is a follow-up.
  */
-async function baiduPushFailing(now: number): Promise<Finding[]> {
+async function baiduPushFailing(now: number): Promise<FollowUp[]> {
   const [r] = await sql<{ since: Date | null; error: string | null }[]>`
     WITH last_ok AS (SELECT max(started_at) AS at FROM job_runs WHERE job = 'seo.baidu-push' AND status = 'ok')
     SELECT min(f.started_at) AS since, (array_agg(f.error ORDER BY f.started_at DESC))[1] AS error
@@ -320,27 +425,81 @@ async function baiduPushFailing(now: number): Promise<Finding[]> {
 }
 
 /** What the site's modules find. */
-async function moduleAlerts(now: number): Promise<Finding[]> {
-  const out: Finding[] = [];
-  for (const m of serverModules()) if (m.alerts) out.push(...(await m.alerts(now)));
-  return out;
+async function moduleAlerts(now: number, open: AlertState): Promise<Finding[]> {
+  const keys = new Set(Object.keys(open));
+  const batches = await Promise.all(serverModules().map((m) => (m.alerts ? m.alerts(now, keys) : Promise.resolve([]))));
+  return batches.flat();
 }
 
 /**
  * One follow-up per source and problem, so fixing a source removes its own line. A quiet source is left to
- * the weekly report: being slow, or too new to have a rhythm, is nothing anyone can fix, and may never end.
+ * the Monday patrol: being slow, or too new to have a rhythm, is nothing anyone can fix, and may never end.
  */
-async function sourceFollowUps(now: number): Promise<Finding[]> {
-  if (!collecting()) return [];
-  return (await sourceHealth(now)).flatMap(group => SOURCE_PROBLEMS.flatMap(p => group[p.problem].map((s): Finding => ({
+async function sourceFollowUps(now: number): Promise<FollowUp[]> {
+  if (!collectionEnabled()) return [];
+  return (await sourceHealth(now)).flatMap(group => SOURCE_PROBLEMS.flatMap(p => group[p.problem].map((s): FollowUp => ({
     key: `sources.${p.problem}.${s.id}`, level: "later", title: `${group.name}信源「${s.name}」${p.title}`,
     detail: `${s.id}：${p.describe(s)}；${p.action}`, observedAt: p.observedAt(s) ?? undefined,
   }))));
 }
 
+/**
+ * Hot stories in the last 24 hours with broad independent participation (≥ 10), zero selected public
+ * reports and at most one editorial source: usually a missing official account or editorial blind spot.
+ * Stays agent-only in the 09:00 digest so the owner is never pinged while ops patrol can investigate.
+ */
+const HOT_BLIND_SPOT_PARTICIPANTS = 10;
+
+async function missedHotStories(now: number): Promise<FollowUp[]> {
+  if (!collectionEnabled() || !modelsOn()) return [];
+  const at = new Date(now);
+  const since = new Date(now - DAY_MS);
+  const rows = await sql<{ story_id: number; title: string; parts: number; ed_sources: number }[]>`
+    WITH hot AS (
+      SELECT cs.story_id, count(DISTINCT cs.participant_key)::int AS parts
+      FROM ${currentSignals()} cs
+      WHERE cs.observed_at > ${since} AND cs.observed_at <= ${at}
+      GROUP BY cs.story_id
+      HAVING count(DISTINCT cs.participant_key) >= ${HOT_BLIND_SPOT_PARTICIPANTS}
+    ),
+    blind AS (
+      SELECT h.story_id, st.title, h.parts,
+             (SELECT count(DISTINCT p.source_id)::int
+              FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+              JOIN publications p ON p.article_id = fa.article_id
+              JOIN sources s ON s.id = p.source_id
+              WHERE f.story_id = h.story_id AND ${evidenceCondition()}
+                AND ${listedCondition(at)} AND NOT p.backfill
+                AND s.participation_mode = 'editorial' AND s.tier <> 'EXCLUDE_MP'
+                AND p.timeline_at <= ${at}) AS ed_sources
+      FROM hot h
+      JOIN stories st ON st.id = h.story_id AND st.merged_into IS NULL
+      WHERE NOT EXISTS (
+        SELECT 1 FROM facts f JOIN fact_articles fa ON fa.fact_id = f.id
+        JOIN publications p ON p.article_id = fa.article_id
+        WHERE f.story_id = h.story_id AND ${evidenceCondition()} AND ${selectedCondition(at)}
+      )
+    )
+    SELECT story_id, title, parts, ed_sources
+    FROM blind
+    WHERE ed_sources <= 1
+    ORDER BY parts DESC, story_id ASC`;
+  if (rows.length === 0) return [];
+  const shown = rows.slice(0, 5).map((r) => `s=${r.story_id}「${r.title.slice(0, 40)}」（${r.parts} 家参与，编辑信源 ${r.ed_sources} 家）`).join("；");
+  const extra = rows.length > 5 ? `；另 ${rows.length - 5} 条（${rows.slice(5).map((r) => `s=${r.story_id}`).join("、")}）` : "";
+  return [{
+    key: "hot.blind-spot",
+    level: "later",
+    agentOnly: true,
+    agentType: "alert.hot-coverage",
+    title: `${rows.length} 条高热事件缺少精选和足够编辑信源覆盖`,
+    detail: `${shown}${extra}；排查是否缺少官方信源、信源未挂归属主体，或原文抓取受阻`,
+  }];
+}
+
 /** Paid requests and content-group pushes whose outcome is not known yet. */
-async function unknownOutcomes(): Promise<Finding[]> {
-  const out: Finding[] = [];
+async function unknownOutcomes(): Promise<FollowUp[]> {
+  const out: FollowUp[] = [];
 
   const [r] = await sql<{ receipts: number; services: string | null; deliveries: number; targets: string | null }[]>`
     SELECT (SELECT count(*)::int FROM receipts WHERE ${awaitingRelease()}) AS receipts,
@@ -355,19 +514,18 @@ async function unknownOutcomes(): Promise<Finding[]> {
 }
 
 /** Runnable jobs (deferred ones excluded) that have waited more than two hours. */
-async function waitingQueues(now: number): Promise<Finding[]> {
+async function waitingQueues(now: number): Promise<FollowUp[]> {
   const queues = await sql<{ name: string; n: number; oldest: Date }[]>`
     SELECT name, count(*)::int AS n, min(start_after) AS oldest FROM pgboss.job
     WHERE state IN ('created', 'retry') AND start_after <= now() AND name NOT LIKE 'cron.%' GROUP BY 1`;
-  return queues.filter((q) => now - q.oldest.getTime() > 2 * 3600_000).map((q): Finding => (
+  return queues.filter((q) => now - q.oldest.getTime() > 2 * 3600_000).map((q): FollowUp => (
     { key: `queue.${q.name}`, level: "later", title: `后台任务排队超过 2 小时：${q.name}`, detail: `${q.n} 个等待，最早的等了 ${duration(now - q.oldest.getTime())}` }));
 }
 
 /** The site's modules' follow-ups. */
-async function moduleFollowUps(now: number): Promise<Finding[]> {
-  const out: Finding[] = [];
-  for (const m of serverModules()) if (m.followUps) out.push(...(await m.followUps(now)));
-  return out;
+async function moduleFollowUps(now: number): Promise<FollowUp[]> {
+  const batches = await Promise.all(serverModules().map((m) => (m.followUps ? m.followUps(now) : Promise.resolve([]))));
+  return batches.flat();
 }
 
 /** Current routing describes possible impact; recent failed calls do not prove every step has stopped. */
@@ -384,7 +542,6 @@ const PROVIDERS: Record<string, { name: string; where: string; stops?: string }>
   mimo: { name: "小米 MiMo", where: "小米 MiMo 开放平台" },
   socialdata: { name: "SocialData", stops: "X（推特）上的新内容收不到", where: "SocialData 后台" },
   jina: { name: "Jina", stops: "部分文章取不到正文", where: "Jina 后台" },
-  dajiala: { name: "极致了（Dajiala）", stops: "公众号新文章收不到", where: "极致了后台" },
 };
 const provider = (service: string) => serverModules().find((module) => module.providers?.[service])?.providers?.[service] ?? PROVIDERS[service];
 export const providerName = (service: string) => provider(service)?.name ?? service;
@@ -395,6 +552,7 @@ export const providerStops = async (service: string, models?: ReadonlySet<string
 export const providerConsole = (service: string) => provider(service)?.where ?? `${service} 后台`;
 
 const REFUSED_PREFIX = "provider.refused.";
+const ACCESS_TITLE = "阿里云百炼提示模型未开通";
 
 /** Paid services that refuse us (no balance, a dead key), and daily budgets used up. */
 async function providerFindings(now: number, open: AlertState): Promise<Finding[]> {
@@ -405,11 +563,17 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
     WHERE status = 'failed' AND (started_at > ${new Date(now - 3600_000)} OR service = ANY(${ongoing})) AND error IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM receipt_attempts good WHERE good.service = a.service AND good.model IS NOT DISTINCT FROM a.model AND good.status = 'received' AND good.started_at > a.started_at)
     GROUP BY service, model, error ORDER BY latest DESC`;
-  const models = new Map<string, { service: string; model: string | null; n: number; last: string; latest: number }>();
+  const models = new Map<string, { service: string; model: string | null; n: number; last: string; latest: number; accessOnly: boolean }>();
   for (const p of failures) {
-    if (!providerAccessRefused(p.service, p.error)) continue;
+    const accessOnly = p.error === ACCESS_RETRY_INTERRUPTED || p.error.startsWith(ACCESS_RETRIES_EXHAUSTED);
+    if (!accessOnly && !providerAccessRefused(p.service, p.error)) continue;
     const key = `${REFUSED_PREFIX}${p.service}${p.model === null ? "" : `:${encodeURIComponent(p.model)}`}`;
-    const summary = models.get(key) ?? { service: p.service, model: p.model, n: 0, last: p.error.slice(0, 200), latest: p.latest.getTime() };
+    const summary = models.get(key) ?? { service: p.service, model: p.model, n: 0, last: p.error.slice(0, 200), latest: p.latest.getTime(), accessOnly };
+    // A second request reporting a model denial cannot displace an unresolved account refusal.
+    if (summary.accessOnly && !accessOnly) {
+      summary.accessOnly = false;
+      summary.last = p.error.slice(0, 200);
+    }
     summary.n += p.n;
     models.set(key, summary);
   }
@@ -418,15 +582,18 @@ async function providerFindings(now: number, open: AlertState): Promise<Finding[
     const service = p.service;
     const scope = p.model === null ? undefined : new Set([p.model]);
     const unused = scope && !provider(service)?.stops && !(await stepsOnService(service, scope)).length;
+    const title = p.accessOnly ? ACCESS_TITLE : `${providerName(service)} 拒绝调用，需要核对账号或额度`;
     out.push({
       key,
       level: unused ? "later" : "today",
       ...(unused ? {} : { owner: true as const }),
-      title: unused ? `${providerName(service)} 的旧模型限制尚未验证` : `${providerName(service)} 拒绝调用，需要核对账号或额度`,
+      title: unused ? `${providerName(service)} 的旧模型限制尚未验证` : title,
       impact: unused ? "当前处理步骤未使用这些受限模型；旧限制仍未验证" : await providerStops(service, scope),
-      heals: "需先恢复访问，再确认失败任务已接续",
-      action: `去${providerConsole(service)}看余额、套餐和消费上限；充值或恢复后让 AI 核实调用并补跑刚才失败的任务（后台看着都正常的话，也把这条发给 AI 查原因）`,
-      detail: `${p.model !== null ? `模型 ${p.model}；` : ""}最近一次成功后被拒 ${p.n} 次，尚未取得后续成功调用：${p.last}`,
+      heals: p.accessOnly
+        ? (p.last === ACCESS_RETRY_INTERRUPTED ? "自动重试中断，尚未确认恢复" : "自动重试两次仍被拒绝，需核对访问权限")
+        : "需先恢复访问，再确认失败任务已接续",
+      action: p.accessOnly ? "去阿里云百炼控制台核对模型访问权限，恢复后让 AI 核实调用并补跑失败任务" : `去${providerConsole(service)}看余额、套餐和消费上限；充值或恢复后让 AI 核实调用并补跑刚才失败的任务（后台看着都正常的话，也把这条发给 AI 查原因）`,
+      detail: `${p.model !== null ? `模型 ${p.model}；` : ""}最近一次成功后有 ${p.n} 个请求最终被拒，尚未取得后续成功调用：${p.last}`,
     });
   }
   const capped = await sql<{ service: string; per_day: number; used: number }[]>`
@@ -453,10 +620,20 @@ interface AlertEntry {
   title: string;
   since: string;
   sentAt?: string;
-  agentOnly?: true;
+  /** The level last told: a problem that turns more urgent is told at once (escalated). */
+  level?: Level;
+  /** Finding.stage last told. */
+  stage?: number;
+  /** Finding.settles of the latest finding, and the first round that no longer found it. */
+  settles?: number;
+  goneAt?: string;
   privateOwner?: true;
   privateNotice?: PrivateNotice;
   handedAt?: string;
+  /** When the hub took it once more, for not being ended in time (once per incident); null while it is yet to. */
+  againAt?: string | null;
+  /** The owner was last told of it as the agent's to end. */
+  agentHas?: boolean;
 }
 type AlertState = Record<string, AlertEntry>;
 
@@ -482,7 +659,7 @@ async function returnsTold(now: number): Promise<Record<string, string>> {
   return Object.fromEntries(Object.entries(row?.value ?? {}).filter(([, at]) => now - Date.parse(at) < DAY_MS));
 }
 
-/** A handed-over incident the agent judged not a fault: until when and why. `since` ties it to that incident. */
+/** A handed-over incident the owner is not to hear of for now: until when and why. `since` ties it to that incident. */
 export interface HeldAlert { since: string; until: string; reason: string; by: string; at: string }
 
 async function savedHolds(): Promise<Record<string, HeldAlert>> {
@@ -492,21 +669,25 @@ async function savedHolds(): Promise<Record<string, HeldAlert>> {
 
 /**
  * The agent looked at an incident it was handed and judged it not a fault (10-25: a quiet Saturday morning
- * escalated as "停止收录"): the owner is not told of that incident before `until`, a day at most. Past it, or
- * for a later incident, the handoff runs as before. Audited.
+ * escalated as "停止收录"), or has asked the owner or booked a recheck (12-07: the card went out in 3 minutes, and
+ * the owner was still told the agent was stuck): the owner is not told of that incident before `until`, a day at
+ * most, nor reminded when told already. Past it, or for a later incident, the handoff runs as before, and the
+ * owner reads `reason` as what the agent found. Audited.
  */
 export async function holdAlert(key: string, reason: string, until: Date, actor: string, now = Date.now()): Promise<HeldAlert> {
   if (!reason?.trim()) throw new Error("reason is required");
   if (!(until.getTime() > now && until.getTime() <= now + DAY_MS)) throw new Error("hold until a time within the next day");
-  const open = (await alertState())[key];
-  if (!open?.handedAt || open.sentAt) throw new Error(`not an open incident the agent has and the owner was not told of: ${key}`);
+  const state = await alertState();
+  const open = state[key];
+  if (!open?.handedAt || (open.sentAt && !open.agentHas)) throw new Error(`not an open incident the agent has: ${key}`);
   const before = (await savedHolds())[key] ?? null;
   const held: HeldAlert = { since: open.since, until: until.toISOString(), reason: reason.trim(), by: actor, at: new Date(now).toISOString() };
   await sql.begin(async (tx) => {
-    // Merged by key in the row itself, so holds written at the same time all stand; ended ones are dropped here.
+    // Merged by key in the row itself, so holds written at the same time all stand; those of closed
+    // incidents are dropped here. An ended one stays while its incident is open: its reason is what the owner is told.
     await tx`INSERT INTO settings (key, value, updated_by) VALUES ('alerts.held', ${tx.json({ [key]: held } as never)}, ${actor})
              ON CONFLICT (key) DO UPDATE SET value = coalesce((SELECT jsonb_object_agg(k, v) FROM jsonb_each(settings.value) AS e(k, v)
-               WHERE (v->>'until')::timestamptz > ${new Date(now)}), '{}'::jsonb) || EXCLUDED.value,
+               WHERE k = ANY(${sql.array(Object.keys(state))}::text[])), '{}'::jsonb) || EXCLUDED.value,
                updated_by = EXCLUDED.updated_by, updated_at = now()`;
     await audit(actor, "alert.hold", `alert:${key}`, held.reason, before, held, { db: tx });
   });
@@ -514,7 +695,7 @@ export async function holdAlert(key: string, reason: string, until: Date, actor:
 }
 
 async function dailyReportFindings(now: number, open: AlertState): Promise<Finding[]> {
-  if (!collecting() || !modelsOn()) return [];
+  if (!collectionEnabled() || !modelsOn()) return [];
   const today = beijingDate(now);
   const [activity] = await sql<{ first_report: string | null; first_attempt: Date | null }[]>`
     SELECT (SELECT min(key) FROM reports WHERE kind = 'daily') AS first_report,
@@ -568,11 +749,18 @@ async function settleDailies(open: AlertState, found: Set<string>, now: number):
  * Every 10 minutes: new problems and recoveries of the now/today levels go out; follow-ups wait for 09:00.
  */
 export async function checkAlerts(now = Date.now()) {
+  await settleInterruptedAccessRetries(now);
   const state = await alertState();
-  const all = await collectFindings(now, state);
+  const all = withoutCoveredFindings(await readFindings(now, state, INCIDENT_CHECKS));
   const handing = agentConfigured() && !all.some((f) => f.key === "webhook.transport");
   const returns = await returnsTold(now);
   const holds = await savedHolds();
+  // A problem that comes back can carry the `since` it had (the last article's time): a hold placed before this one
+  // was handed over is on the one before.
+  const holdOn = (key: string, open?: AlertEntry) => {
+    const last = holds[key];
+    return last && open?.handedAt && last.since === open.since && last.at >= open.handedAt ? last : undefined;
+  };
   const sent: string[] = [];
   async function tellPrivate(key: string, entry: AlertEntry, message: ReturnType<typeof formatAlert>, recovery = false) {
     const notice = entry.privateNotice ?? { ...message, id: `alert-private-${randomUUID()}`, recovery };
@@ -600,14 +788,23 @@ export async function checkAlerts(now = Date.now()) {
     }
     if (f.agentOnly) {
       const since = open?.since ?? (f.since ?? new Date(now)).toISOString();
-      state[f.key] = { title: f.title, since, agentOnly: true };
+      state[f.key] = { title: f.title, since };
       continue;
     }
+    if (f.tellAfter) {
+      const entry = open ?? { title: f.title, since: new Date(now).toISOString() };
+      if (entry.sentAt || now - Date.parse(entry.since) < f.tellAfter) {
+        state[f.key] = entry;
+        continue;
+      }
+    }
+    const hold = holdOn(f.key, open);
+    const held = handing && !f.owner && !!hold && now < Date.parse(hold.until);
     if (handing && !f.owner && !open?.sentAt) {
       const handedAt = open?.handedAt ?? new Date(now).toISOString();
-      const hold = holds[f.key];
-      const held = !!hold && hold.since === open?.since && now < Date.parse(hold.until);
-      if (held || now - Date.parse(handedAt) < HANDED_MS[f.level]) {
+      const againAt = open?.againAt;
+      const late = !held && (againAt ? now - Date.parse(againAt) >= AGAIN_MS : now - Date.parse(handedAt) >= HANDED_MS[f.level]);
+      if (!late || !againAt) {
         // Before this round's handoff is published, the earlier ones of the day are counted.
         const earlier = open || returns[f.key] ? 0 : await handoffs(f.key, new Date(now - DAY_MS));
         if (earlier >= RETURNS - 1) {
@@ -616,11 +813,12 @@ export async function checkAlerts(now = Date.now()) {
           returns[f.key] = new Date(now).toISOString();
           sent.push(`${f.key}:repeated`);
         }
-        state[f.key] = { title: f.title, since: open?.since ?? (f.since ?? new Date(now)).toISOString(), handedAt };
+        state[f.key] = { title: f.title, since: open?.since ?? (f.since ?? new Date(now)).toISOString(), handedAt, againAt: late ? null : againAt };
         continue;
       }
     }
-    if (open?.sentAt && now - Date.parse(open.sentAt) <= REPEAT_MS[f.level]) continue;
+    const accountRefusal = f.key.startsWith(REFUSED_PREFIX) && open?.title === ACCESS_TITLE && f.title !== ACCESS_TITLE;
+    if (open?.sentAt && (held || f.once || now - Date.parse(open.sentAt) <= REPEAT_MS[f.level]) && !escalated(open, f) && !accountRefusal) continue;
     const since = open ? new Date(open.since) : (f.since ?? new Date(now));
     // Claim AI was notified only after the hub actually accepts this incident's wake; persist the occurrence
     // timestamp first so a failed owner send or crash after waking cannot mint a second incident ID on retry.
@@ -631,35 +829,53 @@ export async function checkAlerts(now = Date.now()) {
         state[f.key] = entry;
         await saveAlertEntry(f.key, entry);
       }
-      woken = await wakeAgent({ ...f, since }, now);
+      woken = await wakeAgent({ ...f, since: open?.handedAt ? new Date(open.handedAt) : since }, now);
     }
     // A problem the agent has had and not closed: the owner learns it is the agent's, and for how long.
-    const shown = handing && !f.owner && open?.handedAt
-      ? { ...f, heals: `AI 接手 ${duration(now - Date.parse(open.handedAt))} 还没解决`, action: "问问 AI 卡在哪了；需要你动手的它会说明" }
+    const agentHas = handing && !f.owner && !!open?.handedAt;
+    const shown = agentHas
+      ? { ...f, heals: `AI 接手 ${duration(now - Date.parse(open.handedAt!))}${open.againAt ? "，派了两次" : ""}还没修好${hold ? `；它 ${beijingStamp(hold.at)} 说：${hold.reason}` : "，也没说卡在哪"}`,
+          action: "有 AI 发来的卡片没回，就先回卡片；没有就把这条发给 AI 接着查。修好后不再另发通知" }
       : woken
         ? { ...f, action: "已自动通知 AI 排查处理，修不好或要你拍板时会再找你；恢复后会再发一条通知" }
         : f;
-    const msg = formatAlert(shown, since, now, !!open?.sentAt);
-    const entry = { ...open, title: f.title, since: since.toISOString() };
+    // Nearer its end is news, not the first notice repeated: used up just now has not lasted a week.
+    const msg = nearer(open, f) ? formatAlert(shown, new Date(now), now) : formatAlert(shown, since, now, !!open?.sentAt);
+    const entry = { ...open, title: f.title, since: since.toISOString(), stage: f.stage };
     if (f.owner === "private") {
-      await tellPrivate(f.key, { ...entry, privateOwner: true }, msg);
+      await tellPrivate(f.key, { ...entry, privateOwner: true, agentHas: false }, msg);
       continue;
     }
     await sendAlert(msg.title, msg.lines);
-    state[f.key] = { ...entry, sentAt: new Date(now).toISOString() };
+    state[f.key] = { ...entry, sentAt: new Date(now).toISOString(), level: f.level, agentHas };
     sent.push(f.key);
+  }
+  for (const f of all) {
+    const open = state[f.key];
+    if (!open) continue;
+    const { settles: _settles, goneAt: _goneAt, ...entry } = open;
+    // An incident told before levels were kept: from here on its level is the one found now.
+    if (entry.sentAt && !entry.level) entry.level = f.level;
+    state[f.key] = f.settles ? { ...entry, settles: f.settles } : entry;
   }
   const found = new Set(all.map((f) => f.key));
   const dailies = await settleDailies(state, found, now);
   sent.push(...dailies.sent);
   for (const [key, open] of Object.entries(state)) {
     if (found.has(key) || dailies.missing.has(key) || open.privateNotice) continue;
-    // An agent-only incident was never told to the owner, so clearing it stays quiet too.
-    if (open.agentOnly || !open.sentAt) {
+    // Gone for less than its settling time, counted from the first round that no longer found it: it may
+    // come back as the same incident, told or not.
+    const goneAt = open.settles ? Date.parse(open.goneAt ?? new Date(now).toISOString()) : null;
+    if (goneAt !== null && now - goneAt < open.settles!) {
+      state[key] = { ...open, goneAt: new Date(goneAt).toISOString() };
+      continue;
+    }
+    // Never told to the owner, or told as the agent's to end: clearing it stays quiet too.
+    if (!open.sentAt || open.agentHas) {
       delete state[key];
       continue;
     }
-    const msg = formatRecovery(open.title, new Date(open.since), now);
+    const msg = formatRecovery(open.title, new Date(open.since), goneAt ?? now);
     if (open.privateOwner) {
       await tellPrivate(key, open, msg, true);
       continue;
@@ -679,7 +895,16 @@ export async function checkAlerts(now = Date.now()) {
   // Revisit every open incident: a crash between saving the owner's alert and dispatching cannot lose it.
   // Transport receipts retain IDs across uncertain responses, independently from owner reminders.
   for (const f of all) if (f.level !== "later" && f.key !== "webhook.transport" && f.owner !== "only" && f.owner !== "private" && state[f.key]) {
-    await wakeAgent({ ...f, since: new Date(state[f.key]!.since) }, now);
+    const entry = state[f.key]!;
+    // The handoff tells incidents apart where `since` cannot: the hub takes an ID once.
+    const incident = { ...f, since: new Date(entry.handedAt ?? entry.since) };
+    // Once more only after the first, and then held or not: its hour begins when the hub has it, and a timeout may
+    // mean that it has.
+    if (!(await wakeAgent(incident, now)) || entry.againAt !== null) continue;
+    const hold = holdOn(f.key, entry);
+    const left = hold ? `上次留的话（${beijingStamp(hold.at)}）：${hold.reason}` : "没有收到进展";
+    if (await wakeAgent(incident, now, `${beijingStamp(entry.handedAt!)} 派过一次，到点还没好；${left}`))
+      await saveAlertEntry(f.key, { ...entry, againAt: new Date(now).toISOString() });
   }
   await flushAgentEvents();
   return { open: Object.keys(state), sent };

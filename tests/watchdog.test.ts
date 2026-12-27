@@ -4,8 +4,11 @@ import { stub, tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { closeDb, sql } from "@aihot/backend/db";
+import { installModules, type ServerErrorEvent } from "@aihot/backend/modules";
+import { readHeartbeat, startHeartbeat, type Heartbeat } from "@aihot/backend/operations/heartbeat";
 import { checkWorkerHeartbeat } from "@aihot/backend/operations/watch";
 import { sendAlert } from "@aihot/backend/notify/feishu";
+import { pollFor } from "./poll.ts";
 
 const T = tag();
 const keys = ["heartbeat.worker", "watchdog.worker"];
@@ -17,10 +20,12 @@ const hooked: string[] = [];
 const hookedAt: number[] = [];
 // Milliseconds the next webhook request takes to reach Feishu.
 let hookDelay = 0;
+let duringSend: (() => Promise<void>) | undefined;
 const hookedBytes: number[] = [];
 let failing = false;
 const provider = await stub(async (_hit, req) => {
   if (req.url.endsWith("/auth/v3/tenant_access_token/internal")) return { code: 0, tenant_access_token: "fictional-token", expire: 7200 };
+  await duringSend?.();
   const body = JSON.parse(req.body);
   if (req.url.endsWith(`/bot/v2/hook/test-${T}`)) {
     assert.equal(body.msg_type, "text");
@@ -60,6 +65,7 @@ beforeEach(async () => {
   hooked.length = 0;
   hookedAt.length = 0;
   hookDelay = 0;
+  duringSend = undefined;
   hookedBytes.length = 0;
   failing = false;
   process.env.FEISHU_APP_ID = "test-app";
@@ -144,3 +150,63 @@ test("a request that reaches Feishu late still leaves 600 ms before the next one
 function gaps() {
   return hookedAt.slice(1).map((t, i) => Math.round(t - hookedAt[i]!)).join(", ");
 }
+
+test("overlapping checks release the advisory lock before notifying and send just one alert", async () => {
+  await heartbeat(true);
+  let sends = 0;
+  duringSend = async () => {
+    sends++;
+    const [row] = await sql`SELECT pg_try_advisory_xact_lock(hashtext('watchdog.worker')) AS acquired`;
+    assert.equal(row!.acquired, true);
+    await checkWorkerHeartbeat();
+  };
+  await checkWorkerHeartbeat();
+  assert.equal(sends, 1);
+  assert.equal(attempts.length, 1);
+});
+
+test("a process restarted by systemd after a crash reports it once; an orderly stop and a new release do not", async (t) => {
+  const role = `api:${T}`;
+  const key = `heartbeat.${role}`;
+  const errors: ServerErrorEvent[] = [];
+  installModules([{ name: "capture-crash", on: { serverError(event) { errors.push(event); } } }]);
+  t.after(async () => { installModules([]); await sql`DELETE FROM settings WHERE key = ${key}`; });
+  const start = async (previous: Partial<Heartbeat> | null) => {
+    await sql`DELETE FROM settings WHERE key = ${key}`;
+    if (previous) await sql`INSERT INTO settings (key, value) VALUES (${key}, ${sql.json({ pid: 1, release: "dev", ...previous })})`;
+    const stop = startHeartbeat(role);
+    await stop();
+    assert.ok((await readHeartbeat(role))!.value.stoppedAt);
+  };
+  await start(null);
+  await start({ stoppedAt: new Date().toISOString() });
+  await start({ release: "20261222000000-0123456789" });
+  assert.equal(errors.length, 0);
+  await start({});
+  assert.deepEqual(errors.map(({ source, phase, job }) => ({ source, phase, job })), [{ source: "api", phase: "job", job: "process" }]);
+
+  // A first beat the database refused leaves the crash to be found by the next one.
+  await sql`UPDATE settings SET value = ${sql.json({ pid: 1, release: "dev" })} WHERE key = ${key}`;
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const lock = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<void>();
+  const blocker = sql.begin(async (tx) => {
+    await tx`SELECT 1 FROM settings WHERE key = ${key} FOR UPDATE`;
+    held.resolve();
+    await lock.promise;
+  });
+  await held.promise;
+  const stop = startHeartbeat(role);
+  await pollFor(async () => {
+    const [waiting] = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%INSERT INTO settings%'`;
+    if (waiting) await sql`SELECT pg_cancel_backend(${waiting.pid})`;
+    return !!waiting;
+  }, "the first beat is waiting");
+  lock.resolve();
+  await blocker;
+  assert.equal(errors.length, 1);
+  t.mock.timers.tick(60_000);
+  await pollFor(() => errors.length === 2, "the second beat found the crash");
+  await stop();
+  assert.ok((await readHeartbeat(role))!.value.stoppedAt);
+});

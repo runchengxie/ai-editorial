@@ -1,9 +1,10 @@
 // Source icons ("来源图标缓存"): the face a source shows next to its reports and on the hot list.
 // X accounts take the avatar on their latest post; 公众号 the account avatar on their latest article
 // page; sites the best icon their home page declares. A source with none keeps its tinted initial.
+import { forEachConcurrent, guardedFetch, DEFAULT_UA } from "../lib/http-fetch.ts";
 import { sql } from "../db.ts";
-import { guardedFetch, DEFAULT_UA } from "../lib/http-fetch.ts";
 import { produceImage } from "../media/images.ts";
+import { stripJinaPrefix } from "../providers/jina.ts";
 import { sourceOwnsPost } from "./account.ts";
 
 const BATCH = 200;
@@ -84,7 +85,7 @@ function homeOf(articleUrls: string[], config: Record<string, unknown>): string 
   for (const o of origins) counts.set(o, (counts.get(o) ?? 0) + 1);
   const [top, n] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
   if (top && n >= Math.max(1, origins.length * 0.7)) return top;
-  const configured = String(config.url ?? config.feedUrl ?? "").replace(/^https?:\/\/r\.jina\.ai\//, "");
+  const configured = stripJinaPrefix(String(config.url ?? config.feedUrl ?? ""));
   try {
     return new URL(configured).origin;
   } catch {
@@ -124,12 +125,16 @@ async function findMissingIcons(): Promise<{ checked: number; found: number }> {
     ORDER BY s.icon_checked_at NULLS FIRST, s.id
     LIMIT ${BATCH}`;
   let found = 0;
-  for (const s of due) {
+  let checked = 0;
+  const deadline = Date.now() + 5 * 60_000;
+  await forEachConcurrent(due, 4, async s => {
+    if (Date.now() >= deadline) return;
+    checked++;
     const icon = await findIcon(s.kind, s.urls ?? [], s.config ?? {}).catch(() => null);
     if (icon) found++;
     await sql`UPDATE sources SET icon_url = coalesce(${icon}, icon_url), icon_checked_at = now() WHERE id = ${s.id}`;
-  }
-  return { checked: due.length, found };
+  });
+  return { checked, found };
 }
 
 export async function refreshSourceIcons() {

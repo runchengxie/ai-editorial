@@ -5,6 +5,7 @@
     ".react-router/types/**/*",
     "../../packages/*/web.tsx",
     "../../packages/*/web/**/*",
+    "../../packages/*/shared/**/*.ts",
     "../../configs/site/**/*.tsx"
   ],
   "compilerOptions": {
@@ -18,7 +19,7 @@
       "vite/client"
     ],
     "target": "ES2022",
-    "module": "ES2022",
+    "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "rootDirs": [
@@ -26,9 +27,12 @@
       "./.react-router/types"
     ],
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "resolveJsonModule": true,

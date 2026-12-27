@@ -1,7 +1,7 @@
 import { BEIJING_TIMEZONE } from "@aihot/contracts/time";
 import { useMemo, useState } from "react";
 import { message, type Locale } from "./locale.ts";
-import type { MessageKey } from "./locales/en.ts";
+import type { MessageKey } from "../shared/locales/en.ts";
 import { Field, input, button } from "./shared.tsx";
 import {
   appendNote,
@@ -14,7 +14,7 @@ import {
   sourceNote,
   timeline,
   type Material,
-} from "./materials.ts";
+} from "../shared/materials.ts";
 
 const pageSize = 12;
 const kindLabels = {

@@ -9,7 +9,7 @@ import {
   repeated,
   search,
   timeline,
-} from "../web/materials.ts";
+} from "../shared/materials.ts";
 
 // Only consume exported snapshots. The producer and its login or ASR model
 // are deliberately absent from this offline consumer.

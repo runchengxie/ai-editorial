@@ -8,7 +8,7 @@ import {
   search,
   sourceNote,
   timeline,
-} from "../web/materials.ts";
+} from "../shared/materials.ts";
 
 const spoken = {
   input: "unpublished-file.wav",

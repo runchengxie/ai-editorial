@@ -1,6 +1,10 @@
-// Free listing reads: one retry for transient transport/upstream failures within the original deadline.
+// Free listing reads: one retry for transient transport/upstream failures within the original deadline,
+// plus shared HTTP conditional validation (ETag / Last-Modified -> 304 Not Modified).
 import { setTimeout } from "node:timers/promises";
 import { guardedFetch, withinDeadline, type GuardedFetchOptions, type GuardedResponse } from "../lib/http-fetch.ts";
+
+import { sha256, stableJson } from "../lib/ids.ts";
+import type { Candidate, SourceRow } from "./types.ts";
 
 // Process-local only. A later worker must independently respect provider policy.
 const cooldowns = new Map<string, number>();
@@ -34,7 +38,6 @@ function holdListing(input: string, res: GuardedResponse): boolean {
   return true;
 }
 
-const RETRY_DELAY_MS = 1000;
 const TRANSIENT_CODES = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
 
 function transientTransport(error: unknown): boolean {
@@ -76,12 +79,13 @@ export async function fetchListing(input: string, opts: GuardedFetchOptions = {}
 async function requestListing(input: string, opts: GuardedFetchOptions, deadline: number): Promise<GuardedResponse> {
   const repeatable = (opts.method ?? "GET").toUpperCase() === "GET" && opts.body === undefined;
   const origin = new URL(input).origin;
+  const delay = 750 + Math.floor(Math.random() * 750);
   for (let attempt = 0; ; attempt++) {
     if ((cooldowns.get(origin) ?? 0) > Date.now()) throw Error("Listing origin in cooldown");
     cooldowns.delete(origin);
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new DOMException("Listing deadline expired", "TimeoutError");
-    const canRetry = () => repeatable && attempt === 0 && deadline - Date.now() > RETRY_DELAY_MS;
+    const canRetry = () => repeatable && attempt === 0 && deadline - Date.now() > delay;
     try {
       // Listing addresses come from the source configuration, so a listed private feed host may serve them.
       const res = await guardedFetch(input, { ...opts, privateFeedHost: true, timeoutMs: remaining });
@@ -89,6 +93,48 @@ async function requestListing(input: string, opts: GuardedFetchOptions, deadline
     } catch (error) {
       if (!canRetry() || !transientTransport(error)) throw error;
     }
-    await setTimeout(RETRY_DELAY_MS);
+    await setTimeout(delay);
   }
+}
+
+export interface ListingValidator {
+  configHash: string;
+  responseUrl: string;
+  etag: string | null;
+  lastModified: string | null;
+}
+
+export interface ListingRead {
+  candidates: Candidate[];
+  validator: ListingValidator | null;
+  notModified: boolean;
+}
+
+export async function fetchConditionalListing(
+  url: string,
+  source: SourceRow,
+  plainHeaders: Record<string, string>,
+  opts: GuardedFetchOptions & { force?: boolean; cursorKey?: "rss" | "listing" } = {},
+): Promise<{ res: GuardedResponse; validator: ListingValidator; notModified: boolean }> {
+  const { force = false, cursorKey = source.kind === "rss" ? "rss" : "listing", ...fetchOpts } = opts;
+  // Config changes can alter parsing or filtering even when the upstream bytes did not change.
+  const configHash = sha256(stableJson(source.config));
+  const stored = (source.cursor?.[cursorKey] ?? source.cursor?.rss ?? source.cursor?.listing) as ListingValidator | undefined;
+  const previous = !force && stored?.configHash === configHash ? stored : null;
+  const headers: Record<string, string> = { ...plainHeaders };
+  if (previous?.etag) headers["if-none-match"] = previous.etag;
+  if (previous?.lastModified) headers["if-modified-since"] = previous.lastModified;
+  let res = await fetchListing(url, { ...fetchOpts, headers });
+  // A redirect may have changed destinations, whose ETag namespace is unrelated to the old one.
+  if (res.status === 304 && previous && res.url !== previous.responseUrl) {
+    res = await fetchListing(url, { ...fetchOpts, headers: plainHeaders });
+  }
+  const validator: ListingValidator = {
+    configHash,
+    responseUrl: res.url,
+    etag: res.headers.get("etag") ?? (res.status === 304 ? previous?.etag ?? null : null),
+    lastModified: res.headers.get("last-modified") ?? (res.status === 304 ? previous?.lastModified ?? null : null),
+  };
+  const notModified = Boolean(res.status === 304 && previous && (previous.etag || previous.lastModified) && res.url === previous.responseUrl);
+  return { res, validator, notModified };
 }

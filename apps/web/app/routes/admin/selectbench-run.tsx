@@ -1,6 +1,7 @@
 import { SITE } from "@aihot/site";
 import { Fragment, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
+import { Link, useNavigate } from "../../lib/link";
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/selectbench-run";
 import type { AdminSelectBenchCases, AdminSelectBenchDecision } from "@aihot/contracts/admin";

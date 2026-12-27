@@ -1,6 +1,6 @@
 import { SITE } from "@aihot/site";
 import { useRef } from "react";
-import { Link } from "react-router";
+import { Link } from "../../lib/link";
 import type { Route } from "./+types/selectbench";
 import type { AdminSelectBenchRuns } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";

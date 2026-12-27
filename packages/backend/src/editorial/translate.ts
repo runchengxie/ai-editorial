@@ -7,6 +7,7 @@
 // the original. Each batch is a receipt, so a re-run reuses
 // answers already paid for. A translation missing any block is stored as incomplete, never as whole.
 // The post a selected X post quotes is translated too (once per quoted post, shared by every quote).
+import { forEachConcurrent } from "../lib/http-fetch.ts";
 import * as cheerio from "cheerio";
 import type { AnyNode, Element } from "domhandler";
 import { z } from "zod";
@@ -14,18 +15,18 @@ import { sql } from "../db.ts";
 import { sanitizeBody, textToHtml } from "../content/sanitize.ts";
 import { htmlAltText, rebaseTranslation } from "../content/presentation.ts";
 import { chatJson } from "../providers/llm.ts";
-import { completeReceipt, failureKind, providerContentRefused, ProviderRejectedError, rejectReceivedResponse } from "../providers/receipts.ts";
+import { completeReceipt, failureKind, providerContentRefused, rejectReceivedResponse, stopsBatchRun } from "../providers/receipts.ts";
 import { collapseWhitespace, htmlBlockText, isChineseText, mergeDistinctText } from "../lib/text.ts";
-import { isEmptyOrLinkOnly, xArticleBody } from "../content/posts.ts";
+import { isEmptyOrLinkOnly, quotedTweetIdSql, xArticleBody } from "../content/posts.ts";
 import { sha256 } from "../lib/ids.ts";
-import { modelFor } from "./models.ts";
-import { shutdownSignal } from "../jobs/queue.ts";
+import { modelRoute } from "./models.ts";
+import { shutdownSignal } from "../lib/shutdown.ts";
 import { promptText, promptVersion } from "./prompts.ts";
 import { editorialPolicy, emit } from "../modules.ts";
-import { republishTx } from "../publication/publish.ts";
+import { refreshShownMedia, republishTx } from "../publication/publish.ts";
 
 export const TRANSLATE_PROMPT_VERSION = promptVersion("translate-body", "translate-body-retry", "translate-post");
-const BATCH_CHARS = 3500;
+const BATCH_CHARS = 10_000;
 /** Longer bodies (as sent to the model) get their first part translated and are marked incomplete. */
 const MAX_CHARS = 60_000;
 /** X posts shorter than this carry their meaning in the Chinese title and summary. */
@@ -35,14 +36,6 @@ const BLOCK = new Set(["p", "h2", "h3", "h4", "h5", "li", "blockquote", "figcapt
 const CONTAINER = /^(p|h[2-5]|li|blockquote|figcaption|td|th|dt|dd|caption|ul|ol|table|pre|figure|div)$/;
 
 const Output = z.object({ t: z.array(z.string()) });
-
-/**
- * A failure that ends the run without counting against the item: model calls switched off, a full
- * budget, an account refusal, the same request in flight, or the provider down for now.
- * The next scheduled run can try again without consuming an item attempt.
- */
-const endsRun = (error: unknown) => ["off", "budget", "busy", "outage"].includes(failureKind(error))
-  || (error instanceof ProviderRejectedError && error.accessRefused);
 
 const SYSTEM_BODY = promptText("translate-body");
 
@@ -85,10 +78,10 @@ interface BatchTranslation {
 }
 
 async function translateBatch(articleId: string, revision: number, index: number, parts: string[], system: string, attemptTag?: string): Promise<BatchTranslation> {
-  const model = await modelFor("translate");
+  const route = await modelRoute("translate");
   shutdownSignal.signal.throwIfAborted();
   const res = await chatJson({
-    model,
+    ...route,
     purpose: "translate_body",
     subject: `article:${articleId}@${revision}#${index}`,
     promptVersion: TRANSLATE_PROMPT_VERSION,
@@ -105,29 +98,41 @@ async function translateBatch(articleId: string, revision: number, index: number
 
 /** Translates batches, retaining every paid receipt used before the final body is committed. */
 async function translateAll(
-  articleId: string, revision: number, parts: string[], system: string, attemptTag?: string,
+  articleId: string, revision: number, parts: string[], system: string, concurrency: number, signal: AbortSignal, attemptTag?: string,
 ): Promise<{ translations: Array<string | null>; receiptIds: number[] }> {
   const out: Array<string | null> = new Array(parts.length).fill(null);
   const receiptIds: number[] = [];
   let start = 0;
-  let index = 0;
+  const batches: Array<{ start: number; batch: string[] }> = [];
   while (start < parts.length) {
     let end = start;
     let chars = 0;
     while (end < parts.length && (end === start || chars + parts[end]!.length <= BATCH_CHARS)) chars += parts[end++]!.length;
     const batch = parts.slice(start, end);
-    const first = await translateBatch(articleId, revision, index++, batch, system, attemptTag);
+    batches.push({ start, batch });
+    start = end;
+  }
+  const send = (index: number, batch: string[]) => {
+    signal.throwIfAborted();
+    return translateBatch(articleId, revision, index, batch, system, attemptTag);
+  };
+  const translate = async ({ start, batch }: { start: number; batch: string[] }, index: number) => {
+    const first = await send(index, batch);
     receiptIds.push(first.receiptId);
     let done = first.translated;
     if (!done && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      const left = await translateBatch(articleId, revision, index++, batch.slice(0, mid), system, attemptTag);
-      const right = await translateBatch(articleId, revision, index++, batch.slice(mid), system, attemptTag);
+      const left = await send(batches.length + 2 * index, batch.slice(0, mid));
+      const right = await send(batches.length + 2 * index + 1, batch.slice(mid));
       receiptIds.push(left.receiptId, right.receiptId);
       done = left.translated && right.translated ? [...left.translated, ...right.translated] : null;
     }
     if (done) done.forEach((t, i) => (out[start + i] = t));
-    start = end;
+  };
+  // Validate the first answer before sending several more paid fragments to the same provider.
+  if (batches.length) {
+    await translate(batches[0]!, 0);
+    await forEachConcurrent(batches.slice(1), concurrency, (batch, index) => translate(batch, index + 1));
   }
   return { translations: out, receiptIds };
 }
@@ -195,7 +200,7 @@ async function suppressFromTranslation(articleId: string, revision: number, rece
   });
 }
 
-export async function translateArticle(articleId: string, expectedRevision?: number): Promise<TranslateResult> {
+export async function translateArticle(articleId: string, expectedRevision?: number, concurrency = 3, signal: AbortSignal = shutdownSignal.signal): Promise<TranslateResult> {
   const [row] = await sql<{ revision: number; channel: string; language: string | null; body_html: string | null; body_text: string | null; x_post: { text?: string } | null; x_article: { title?: string; text?: string; html?: string } | null; title: string; selected: boolean; body_mode: string; visibility: string }[]>`
     SELECT a.revision, p.channel, a.language, a.body_html, a.body_text, a.x_post, a.x_article, p.title, p.selected, p.body_mode, p.visibility
     FROM publications p JOIN articles a ON a.id = p.article_id WHERE p.article_id = ${articleId}
@@ -225,7 +230,7 @@ export async function translateArticle(articleId: string, expectedRevision?: num
     if (meaningful.length < X_MIN_CHARS) return result({ status: "skipped", reason: "short post" });
     let translated;
     try {
-      translated = await translateAll(articleId, row.revision, [text], SYSTEM_POST);
+      translated = await translateAll(articleId, row.revision, [text], SYSTEM_POST, concurrency, signal);
     } catch (error) {
       if (reviewer && providerContentRefused(error)) {
         const verdict = await reviewer({ subject: `article:${articleId}@${row.revision}`, title: row.title, sourceText: text, translatedText: "", contentRefused: true });
@@ -239,7 +244,7 @@ export async function translateArticle(articleId: string, expectedRevision?: num
     const [t] = translated.translations;
     if (!t) return unusable(translated.receiptIds, "translation did not line up");
     if (reviewer) {
-      const verdict = await reviewer({ subject: `article:${articleId}@${row.revision}`, title: row.title, sourceText: text, translatedText: t });
+      const verdict = await reviewer({ subject: `article:${articleId}@${row.revision}`, title: row.title, sourceText: text, translatedText: t, sourceReviewed: true });
       const allReceipts = [...translated.receiptIds, ...(verdict.receiptIds ?? [])];
       if (!verdict.allow) {
         const suppressed = await suppressFromTranslation(articleId, row.revision, allReceipts, verdict.reason ?? "original suppressed");
@@ -281,13 +286,13 @@ export async function translateArticle(articleId: string, expectedRevision?: num
   const receiptIds: number[] = [];
   let translations: Array<string | null>;
   try {
-    const first = await translateAll(articleId, row.revision, shielded.map((b) => b.html), SYSTEM_BODY);
+    const first = await translateAll(articleId, row.revision, shielded.map((b) => b.html), SYSTEM_BODY, concurrency, signal);
     receiptIds.push(...first.receiptIds);
     translations = restore(first.translations);
     // Blocks whose answer dropped a link or an image are asked once more, on their own receipt, with the retry prompt.
     const missing = translations.flatMap((t, i) => (t === null ? [i] : []));
     if (missing.length) {
-      const again = await translateAll(articleId, row.revision, missing.map((i) => shielded[i]!.html), SYSTEM_RETRY, "retry");
+      const again = await translateAll(articleId, row.revision, missing.map((i) => shielded[i]!.html), SYSTEM_RETRY, concurrency, signal, "retry");
       receiptIds.push(...again.receiptIds);
       missing.forEach((i, k) => (translations[i] = again.translations[k] ? unshield(again.translations[k]!, shielded[i]!) : null));
     }
@@ -316,7 +321,7 @@ export async function translateArticle(articleId: string, expectedRevision?: num
   const translatedText = cheerio.load(html, null, false).root().text().trim();
   if (reviewer) {
     const reviewTranslatedText = mergeDistinctText(htmlBlockText(html), translatedText);
-    const verdict = await reviewer({ subject: `article:${articleId}@${row.revision}`, title: row.title, sourceText, translatedText: reviewTranslatedText });
+    const verdict = await reviewer({ subject: `article:${articleId}@${row.revision}`, title: row.title, sourceText, translatedText: reviewTranslatedText, sourceReviewed: true });
     receiptIds.push(...(verdict.receiptIds ?? []));
     if (!verdict.allow) {
       const suppressed = await suppressFromTranslation(articleId, row.revision, receiptIds, verdict.reason ?? "original suppressed");
@@ -349,7 +354,10 @@ async function store(articleId: string, revision: number, title: string, html: s
         AND (translations.revision, translations.title, translations.body_html, translations.body_text, translations.complete, translations.origin)
           IS DISTINCT FROM (EXCLUDED.revision, EXCLUDED.title, EXCLUDED.body_html, EXCLUDED.body_text, EXCLUDED.complete, EXCLUDED.origin)
       RETURNING article_id`;
-    if (changed.length) await emit("articleChanged", { id: articleId, kind: "body", reason: "body translation" }, tx);
+    if (changed.length) {
+      await refreshShownMedia(tx, articleId);
+      await emit("articleChanged", { id: articleId, kind: "body", reason: "body translation" }, tx);
+    }
     for (const receiptId of new Set(receiptIds)) await completeReceipt(tx, receiptId);
   });
 }
@@ -399,7 +407,7 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
          -- A post with a saved long article is translated as that article: its translation is not the post's words.
          AND coalesce(o.x_article->>'text', '') = '') AS own_zh
     FROM publications p JOIN articles a ON a.id = p.article_id
-    CROSS JOIN LATERAL (SELECT coalesce(a.x_post->'quoted'->>'tweetId', substring(a.x_post->'quoted'->>'url' from '/status/([0-9]+)')) AS tweet_id) q
+    CROSS JOIN LATERAL (SELECT ${quotedTweetIdSql()} AS tweet_id) q
     LEFT JOIN quote_translations qt ON qt.tweet_id = q.tweet_id
     WHERE p.channel = 'x' AND p.selected AND p.visibility = 'public' AND p.body_mode = 'full'
       AND p.discovered_at > now() - make_interval(days => ${opts.days ?? 3})
@@ -409,7 +417,7 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
   const suppressCiting = async (tweetId: string, receiptIds: number[], reason: string) => {
     const cited = await sql<{ id: string; revision: number }[]>`
       SELECT a.id, a.revision FROM articles a JOIN publications p ON p.article_id = a.id
-      WHERE coalesce(a.x_post->'quoted'->>'tweetId', substring(a.x_post->'quoted'->>'url' from '/status/([0-9]+)')) = ${tweetId} AND NOT p.suppress_original`;
+      WHERE ${quotedTweetIdSql()} = ${tweetId} AND NOT p.suppress_original`;
     for (const { id, revision } of cited) await suppressFromTranslation(id, revision, [], reason);
     if (receiptIds.length) {
       await sql.begin(async (tx) => {
@@ -429,7 +437,7 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
       origin = "model";
       try {
         const res = await chatJson({
-          model: await modelFor("translate"), purpose: "translate_quoted", subject: `quote:${r.tweet_id}`, promptVersion: TRANSLATE_PROMPT_VERSION,
+          ...(await modelRoute("translate")), purpose: "translate_quoted", subject: `quote:${r.tweet_id}`, promptVersion: TRANSLATE_PROMPT_VERSION,
           system: SYSTEM_POST, user: JSON.stringify({ segments: [r.text] }), schema: Output, temperature: 0.2,
           maxTokens: Math.min(4000, Math.ceil(r.text.length * 1.5) + 200), timeoutMs: 120_000,
         });
@@ -445,7 +453,7 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
         }
         // What ends the run ends it; any other failure skips its post (an answer received is reused
         // next time, so a retry costs nothing).
-        if (endsRun(error)) throw error;
+        if (stopsBatchRun(error)) throw error;
         continue;
       }
     }
@@ -469,7 +477,7 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
       if (saved.length) {
         const cited = await tx<{ id: string }[]>`
           SELECT a.id FROM articles a JOIN publications p ON p.article_id = a.id
-          WHERE coalesce(a.x_post->'quoted'->>'tweetId', substring(a.x_post->'quoted'->>'url' from '/status/([0-9]+)')) = ${r.tweet_id}`;
+          WHERE ${quotedTweetIdSql()} = ${r.tweet_id}`;
         for (const { id } of cited) await emit("articleChanged", { id, kind: "body", reason: "quoted post translation" }, tx);
       }
       for (const id of new Set(allReceipts)) await completeReceipt(tx, id);
@@ -489,8 +497,9 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
 export async function translatePending(opts: { limit?: number; budgetMs?: number } = {}): Promise<{ done: TranslateResult[]; quotes: number }> {
   const started = Date.now();
   const pending = await sql<{ article_id: string; revision: number; language: string | null; text: string | null }[]>`
-    SELECT p.article_id,a.revision,a.language,
-      CASE WHEN p.channel='x' THEN coalesce(nullif(a.x_article->>'text',''),a.x_post->>'text',a.body_text) ELSE a.body_text END AS text
+    SELECT p.article_id, a.revision, a.language,
+      CASE WHEN p.channel = 'x' THEN coalesce(nullif(a.x_article->>'text', ''), a.x_post->>'text', a.body_text)
+           ELSE a.body_text END AS text
     FROM publications p JOIN articles a ON a.id = p.article_id
     LEFT JOIN translations tr ON tr.article_id = p.article_id AND tr.lang = 'zh'
     WHERE p.selected AND p.visibility = 'public' AND p.body_mode = 'full'
@@ -502,20 +511,21 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
       AND NOT EXISTS (SELECT 1 FROM translation_attempts t WHERE t.article_id = p.article_id AND t.revision = a.revision
                       AND (t.outcome IN ('translated', 'partial') OR t.attempts >= 3
                         OR (t.outcome='skipped' AND t.reason NOT IN ('already Chinese','no foreign-language body'))))
+      AND split_part(replace(lower(coalesce(a.language, '')), '_', '-'), '-', 1) <> 'zh'
     ORDER BY p.discovered_at DESC`;
-  // Reconsider language skips with the shared rule. Filter before taking the batch so Chinese
-  // originals do not occupy every slot and starve foreign-language bodies behind them.
+  // Apply the shared text heuristic before taking the batch so Chinese originals cannot crowd it out.
   const rows = pending.filter(row => !isChineseText(row.text ?? "", row.language)).slice(0, opts.limit ?? 30);
   const done: TranslateResult[] = [];
-  for (const r of rows) {
-    if (Date.now() - started > (opts.budgetMs ?? 4 * 60_000) || shutdownSignal.signal.aborted) break;
+  const batchStop = new AbortController();
+  await forEachConcurrent(rows, 3, async r => {
+    if (batchStop.signal.aborted || Date.now() - started > (opts.budgetMs ?? 4 * 60_000) || shutdownSignal.signal.aborted) return;
     let outcome: "translated" | "partial" | "skipped" | "failed";
     let reason: string | null = null;
     // Bind the read as well as success and failure to this revision. A rejected old request must not
     // consume a corrected body's retry budget, or overwrite a newer run's attempt.
     const revision = r.revision;
     try {
-      const result = await translateArticle(r.article_id, revision);
+      const result = await translateArticle(r.article_id, revision, rows.length === 1 ? 3 : 1, batchStop.signal);
       done.push(result);
       outcome = result.status;
       reason = result.reason ?? null;
@@ -523,10 +533,10 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
       // A deploy stops between paid fragments, never aborts a sent request. Received answers stay
       // in receipts and are reused next run; do not mark an interrupted article terminal/partial.
       // Any error once the stop began is that interruption, also a sent batch the provider then refused.
-      if (shutdownSignal.signal.aborted || endsRun(error)) return { done, quotes: 0 };
+      if (shutdownSignal.signal.aborted || stopsBatchRun(error)) { batchStop.abort(error); return; }
       // A request that may have been billed waits for its release (operations/recover.ts), which lets
       // the item's next attempt call again; meanwhile the other items go on.
-      if (failureKind(error) === "unknown") continue;
+      if (failureKind(error) === "unknown") return;
       const message = (error as Error).message;
       done.push({ articleId: r.article_id, status: "skipped", reason: message.slice(0, 200) });
       outcome = "failed";
@@ -539,7 +549,8 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
         attempts = CASE WHEN translation_attempts.revision = EXCLUDED.revision THEN translation_attempts.attempts + 1 ELSE 1 END,
         revision = EXCLUDED.revision, outcome = EXCLUDED.outcome, reason = EXCLUDED.reason, updated_at = now()
       WHERE translation_attempts.revision <= EXCLUDED.revision`;
-  }
+  });
+  if (batchStop.signal.aborted) return { done, quotes: 0 };
   const budgetMs = opts.budgetMs ?? 4 * 60_000;
   let quotes = 0;
   const left = budgetMs - (Date.now() - started);
@@ -547,7 +558,7 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
     try {
       quotes = await translateQuotes({ budgetMs: left });
     } catch (error) {
-      if (endsRun(error)) return { done, quotes };
+      if (stopsBatchRun(error)) return { done, quotes };
       throw error;
     }
   }

@@ -128,7 +128,7 @@ async function save(relative: string, data = PNG) {
 }
 
 test("raw analytics events stay out of the dump, every other table's rows go in", async () => {
-  // The privacy notice keeps raw analytics events 30 days; a backup lives up to 100.
+  // The privacy notice keeps raw analytics events at most 30 days (7 days for non-pageview); a backup lives up to 100.
   await runBackup(NOW);
   const dump = objects.get(`monthly/${stem}-202611010400.dump`);
   assert.ok(dump, "backup must supply the real database dump");
@@ -136,10 +136,14 @@ test("raw analytics events stay out of the dump, every other table's rows go in"
   await writeFile(dumpPath, dump);
   const { stdout } = await run("pg_restore", ["--list", dumpPath], { maxBuffer: 64 * 1024 * 1024 });
   // Both analytics tables come from this edition's own migrations; an edition without them has neither to check.
-  const [{ events, visitors }] = await sql<{ events: string | null; visitors: string | null }[]>`
-    SELECT to_regclass('public.analytics_events')::text AS events, to_regclass('public.visitor_states')::text AS visitors`;
+  const [{ events, errors, visitors }] = await sql<{ events: string | null; errors: string | null; visitors: string | null }[]>`
+    SELECT to_regclass('public.analytics_events')::text AS events,
+           to_regclass('public.ops_error_signatures')::text AS errors,
+           to_regclass('public.visitor_states')::text AS visitors`;
   if (events) assert.match(stdout, / TABLE public analytics_events /);
   assert.doesNotMatch(stdout, / TABLE DATA public analytics_events /);
+  if (errors) assert.match(stdout, / TABLE public ops_error_signatures /);
+  assert.doesNotMatch(stdout, / TABLE DATA public ops_error_signatures /);
   assert.match(stdout, / TABLE DATA public feedback /);
   if (visitors) assert.match(stdout, / TABLE DATA public visitor_states /);
 });
@@ -247,10 +251,10 @@ test("persistent packing failure still sends the database and reports incomplete
   assert.deepEqual(await readFile(path.join(config.dataDir, "feedback-screenshots/failure.png")), PNG);
 });
 
-test("local retention keeps three dump/archive pairs without deleting source attachments", async () => {
+test("local retention keeps the latest dump/archive pair without deleting source attachments", async () => {
   await save("feedback-screenshots/retained.png");
   for (const day of [1, 2, 3, 4]) await runBackup(new Date(`2026-11-0${day}T04:00:00Z`));
-  assert.deepEqual((await readdir(path.join(config.dataDir, "backups"))).sort(), [2, 3, 4].flatMap(day => [`${stem}-2026110${day}0400.dump`, `${stem}-files-2026110${day}0400.tar.gz`]).sort());
+  assert.deepEqual((await readdir(path.join(config.dataDir, "backups"))).sort(), [`${stem}-202611040400.dump`, `${stem}-files-202611040400.tar.gz`].sort());
   assert.deepEqual(await readFile(path.join(config.dataDir, "feedback-screenshots/retained.png")), PNG);
 });
 
@@ -296,6 +300,31 @@ process.exit(2);
   }
 });
 
+test("a dump with a damaged row block is never shipped, though its table of contents still lists", async () => {
+  const bin = path.join(config.dataDir, "damage-bin");
+  await mkdir(bin);
+  const realDump = (await run("sh", ["-c", "command -v pg_dump"])).stdout.trim();
+  // The archive ends with the last table's compressed rows, their 4-byte checksum and a 5-byte end mark.
+  await writeFile(path.join(bin, "pg_dump"), `#!${process.execPath}
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+execFileSync(${JSON.stringify(realDump)}, args);
+const file = args[args.indexOf("--file") + 1];
+const bytes = readFileSync(file);
+bytes[bytes.length - 7] ^= 0xff;
+writeFileSync(file, bytes);
+`, { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${bin}:${originalPath}`;
+  try {
+    await assert.rejects(runBackup(NOW), /pg_restore/);
+  } finally {
+    process.env.PATH = originalPath;
+  }
+  assert.equal(objects.size, 0);
+  await run("pg_restore", ["--list", path.join(config.dataDir, "backups", `${stem}-202611010400.dump`)], { maxBuffer: 64 * 1024 * 1024 });
+});
 
 // A release must let the real dump/archive finish and record its uploaded pair before the worker exits.
 // Killing every process with SIGTERM used to interrupt pg_dump (and make tar need a second attempt).

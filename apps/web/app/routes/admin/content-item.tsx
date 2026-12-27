@@ -1,6 +1,6 @@
 import { SITE } from "@aihot/site";
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link } from "../../lib/link";
 import { CATEGORY_KEYS, CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import type { Route } from "./+types/content-item";
 import type { AdminContentChain, AdminPresentationRefresh } from "@aihot/contracts/admin";

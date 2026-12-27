@@ -26,14 +26,14 @@ flowchart LR
 - **一个公开读取层**：网页、RSS、API、MCP、站点地图、分享图读的都是 `packages/backend/src/publication/`。公开范围、精选席位（机器出口每条新闻只出一条）与事实证据条件只在 `publication/scope.ts` 定义；新增出口也遵循当前的撤回和全文许可。已出刊报告保留当期写作，但引用是否可公开、来源名和引用时间仍按当前资料判断；撤回也要移除依赖该引用的导读与封面。
 - **缓存不延长旧内容的寿命**：可变内容按响应的 `Cache-Control` 到期重新验证，站点地图的进程、磁盘与 HTTP 缓存共用同一个截止时间，不能在发送时重新计时；MCP 的 HTTP 响应使用 `no-store`。自建代理或 CDN 同样要遵守，配置要求见 [部署](deploy.md#custom-domains-and-https) 的“配域名和 HTTPS”。
 - **页面不调模型**：读者打开页面只读数据库里已经有的结果；模型只在 worker 的任务里调用。
-- **花钱的请求有回执**：每个付费请求（模型、X、公众号、Jina）先记一张回执，拿到结果先存再用。进程重启、任务重试时，复用已经付过钱的结果，不重复花钱（`providers/receipts.ts`）。结果不明的回执保持阻塞，由管理员核对请求结果并授权放行；经过多久都不会自动重试。经人工放行后，失败文章可重新入队，继续未完成的正文提取或分析。
-- **预算熔断**：每个付费服务有每分钟、每小时、每天的上限，超过就暂停（后台“设置 → 付费请求上限”）。
-- **安全阀**：`COLLECT_ENABLED`、`MODEL_CALLS_ENABLED`、`FEISHU_CONTENT_PUSH_ENABLED`、`DINGTALK_CONTENT_PUSH_ENABLED`、`FEISHU_INTERNAL_ENABLED`、`INDEXNOW_SUBMIT_ENABLED`、`BAIDU_PUSH_ENABLED` 只决定“发不发出去”，不决定走哪套逻辑；只有设成 `true` 才打开，没写就是关。`scripts/init-env.ts` 生成的 `.env` 默认关闭采集和模型调用；测试里推送一直关着，采集和模型调用只连本地假服务。
-- **公开内容匿名**：管理员和访客看到的一样；读者的收藏、已读存在浏览器里。后台只允许管理员。
+- 付费请求先记回执，收到结果后先保存再使用。结果未知时，管理员需核查服务记录并填写恢复理由。等待时间、进程重启和重复任务都不能授权重试。恢复入口在 `operations/recover.ts`。
+- 管理员可在后台设置各项付费服务的分钟、小时和每日预算。用尽额度后暂停请求。
+- 采集、模型调用和推送默认关闭。`COLLECT_ENABLED` 控制定时采集和采集任务处理器，手工预览可能联网，外部推送接口另用 `INGEST_TOKEN`。`MODEL_CALLS_ENABLED` 控制模型调用。百炼拒绝访问时默认停止，明确授权的例外见[采集核查](source-policy.zh-CN.md)。本地验证使用临时库和模拟响应。
+- 公开页面不读取管理员会话。浏览器保存收藏和已读状态，管理页面与采编台数据禁止共享缓存。
 - **旧文不刷屏**：发现时已发布超过 48 小时的资料、新信源第一次导入的存量、回灌的推送，按原文时间归档，不进“今天”、不推送；第一次导入之后不再收列表里更早的存量。没有可信发布时间的资料先不公开，读到日期后再判断新旧。
 - **来源可追溯**：每条精选都链接原文；站内是否显示全文由信源的 `site_fulltext` 决定，默认只显示摘要。
 - **规则由所属模块维护**：后台调用内容、事件、通知与恢复模块，不直接改写它们的状态；业务模块不反过来依赖后台。人工修改、公开结果与恢复所需记录一起提交。
-- **跨进程接口共享类型**：后台接口以 `packages/contracts/src/admin.ts` 为准，任务载荷以 `jobs/queue.ts` 的 `JobData` 为准，发送方和接收方一起检查。前端仍只通过 HTTP 访问后端。
+- 管理接口共用 `packages/contracts/src/admin.ts` 的类型，任务载荷使用 `jobs/queue.ts` 的 `JobData`。独立 Web 进程只通过 HTTP 访问 API。
 
 这些模块边界由 `tests/architecture.test.ts` 检查；调整边界时同时更新约定与检查。站点身份和每一步的模型从 `configs/site/` 读，行业分类和提示词从 `configs/industry/` 读，代码里不写死某个站的值。
 
@@ -50,10 +50,10 @@ flowchart LR
 | `packages/backend/src/events/` | 事件归组、热度、事件综述 |
 | `packages/backend/src/publication/` | 公开读取层 |
 | `packages/backend/src/reports/` | 日报、周报、月报 |
-| `packages/backend/src/providers/` | 模型、向量、X、公众号、Jina 的调用，回执与预算 |
+| `packages/backend/src/providers/` | 模型、向量、X、Jina 的调用，回执与预算 |
 | `packages/backend/src/notify/` | 飞书推送 |
 | `packages/backend/src/operations/` | 告警、备份、清理、IndexNow、百度推送 |
-| `packages/backend/src/admin/` | 后台接口 |
+| `packages/backend/src/admin/` | 后台登录、权限校验和管理操作 |
 | `apps/web/app/routes/` | 每个页面一个文件，路由表在 `apps/web/app/routes.ts` |
 | `packages/backend/migrations/` | 数据库迁移，按完整文件名排序执行和记账 |
 | `scripts/` | 初始化、迁移、种子数据、评测、检查脚本 |
@@ -82,6 +82,8 @@ flowchart LR
 
 新增列优先使用可空列或常量默认值；给已有表加 CHECK、外键时先 `NOT VALID`，再用另一个迁移验证。索引使用单独的 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`；不能在发布迁移里做大批 UPDATE、DELETE 或用 DO 隐藏它们。数据回填需另做分批、可观测的操作，并先在备份副本上验证。
 
+移除索引须单独使用 `DROP INDEX CONCURRENTLY IF EXISTS`，并在一次性副本中核对查询计划和剩余索引。对存量库升级前保存索引定义与备份。重新运行已记账的迁移不会重建旧索引。表的自动清理参数和填充因子只接受迁移检查器允许的常量。
+
 多个筛选条件存在相关性、查询计划因此严重低估行数时，可以为这些列创建 MCV 联合统计，再用单独的迁移 `ANALYZE` 指定表的这些列。先用真实分布验证收益；不增加没有依据的统计对象，也不在迁移里做全库分析或跳过被锁住的表后假定成功。
 
 改类型、删列等破坏性变更需要单独设计升级与回退步骤，在 [部署文档](deploy.md#更新) 说明对已有数据的影响；当前在线迁移检查不会直接放行。代码已不再使用的表，确认可以删掉它的数据后，单独一个迁移文件写 `DROP TABLE IF EXISTS <表>`（不带 CASCADE，仍有对象依赖它时迁移失败），同样在部署文档里写明。需要扩展允许的语句时，先证明它不会长期阻塞正在服务的请求，并补齐相应检查，不能关闭检查或修改旧账本。
@@ -97,7 +99,6 @@ flowchart LR
 | `/api/v1/` | 公开 API，文档在 `/openapi-v1.json`；给 Agent 读的 Markdown 从 `/api/v1/agent` 开始；说明页在 `/agent` |
 | `/api/mcp` | MCP 服务：最新、搜索、热点、事件、日报、周报、月报各一个工具，工具名前缀是 `configs/site/site.ts` 的 `mcpPrefix` |
 | `/llms.txt` `/sitemap.xml` `/robots.txt` | 给大模型和搜索引擎的说明（`robots.txt` 等根目录文件在 `configs/site/public/`） |
-| `/admin` | 后台 |
 
 ## 测试
 

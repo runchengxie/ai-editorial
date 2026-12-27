@@ -1,18 +1,17 @@
 // Publish durable, source-owned events to the shared hub. Its documented idempotency contract makes
 // uncertain HTTP results safe to retry with the same ID. Execution/claim/retry state belongs to the hub.
 import { createHash } from "node:crypto";
-import { ADMIN } from "@aihot/site";
-import { credential, config } from "../config.ts";
+import { config, credential, feishuInternalEnabled } from "../config.ts";
 import { sql } from "../db.ts";
-import { feishuInternalEnabled, type Finding } from "./feishu.ts";
+import type { Finding } from "../lib/alerts.ts";
 
 interface Event { id: string; type: string; subject: string; summary: string; detail: string; link: string }
 interface Receipt { event: Event; accepted: boolean; queuedAt: string; lastError?: string }
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const subject = (key: string) => /^[A-Za-z0-9#._:/@-]{1,100}$/.test(key) ? key : `finding:${hash(key)}`;
 const clip = (text: string, n: number) => text.slice(0, n);
-/** Where an alert points: the admin's runs page on a site that has admin pages, else the health check. */
-const runsLink = () => new URL(ADMIN ? "/admin/runs" : "/api/health", config.siteUrl).href;
+/** Where an alert points: the public health check. */
+const runsLink = () => new URL("/api/health", config.siteUrl).href;
 /** Whether an agent takes the alerts: events go to the hub, which wakes it. */
 export const agentConfigured = () => feishuInternalEnabled() && !!credential("integrations", "WEBHOOK_HUB_URL") && !!credential("integrations", "WEBHOOK_HUB_KEY");
 
@@ -47,10 +46,14 @@ export async function agentTransportFindings(now: number): Promise<Finding[]> {
     detail:`${stuck.length} 项未送达；${[...new Set(stuck.map(r=>r.value.lastError ?? '尚未投递'))].join('、')}`}]:[];
 }
 
-/** How many problems under this key were handed to the agent since then: each incident is one event. */
+/** Ends the ID of the event that hands an incident over once more (operations/alerts.ts). */
+const AGAIN = ":again";
+
+/** How many problems under this key were handed to the agent since then: each incident counts once. */
 export async function handoffs(key: string, since: Date): Promise<number> {
   const [row] = await sql<{n:number}[]>`SELECT count(*)::int AS n FROM settings WHERE key LIKE 'webhook.event.%'
     AND value->'event'->>'subject'=${subject(key)} AND value->'event'->>'type' IN ('alert.now','alert.today')
+    AND value->'event'->>'id' NOT LIKE ${`%${AGAIN}`}
     AND (value->>'queuedAt')::timestamptz>=${since}`;
   return row!.n;
 }
@@ -70,12 +73,15 @@ export async function flushAgentEvents(): Promise<void> {
   for (const row of rows) await deliver(row.key,row.value);
 }
 
-export async function wakeAgent(f: Finding, now = Date.now()): Promise<boolean> {
+/** `again`: the incident is handed over once more, as an event of its own, and this is what the first handoff left. */
+export async function wakeAgent(f: Finding, now = Date.now(), again?: string): Promise<boolean> {
   const identity = f.agentOnly ? f.key : `${f.key}:${f.since!.toISOString()}`;
+  const end = again ? AGAIN : "";
   return publish({
-    id: identity.length <= 200 ? identity : `alert:${hash(identity)}`,
+    id: (identity.length + end.length <= 200 ? identity : `alert:${hash(identity)}`) + end,
     type: f.agentOnly ? f.agentType : f.level === "today" ? "alert.today" : "alert.now",
-    subject: subject(f.key), summary: clip(f.title,200), detail: clip([f.impact,f.detail].filter(Boolean).join("\n"),4000),
+    subject: subject(f.key), summary: clip(again ? `再派一次：${f.title}` : f.title,200),
+    detail: clip([again,f.impact,f.detail].filter(Boolean).join("\n"),4000),
     link: runsLink(),
   }, now);
 }
@@ -84,4 +90,20 @@ export async function wakeAgent(f: Finding, now = Date.now()): Promise<boolean> 
 /** Whether the hub took the day's list. */
 export async function wakeDigest(date: string, count: number): Promise<boolean> {
   return publish({id:`digest:${date}`,type:"alert.digest",subject:`digest:${date}`,summary:`系统日报 ${date}`,detail:`${count} 项待跟进`,link:runsLink()});
+}
+
+/** Deletes hub-accepted agent event receipts queued before `before` (daily retention). */
+export async function pruneAcceptedAgentEvents(before: Date): Promise<number> {
+  const deleted = await sql`DELETE FROM settings WHERE key LIKE 'webhook.event.%' AND value->>'accepted' = 'true'
+    AND (value->>'queuedAt')::timestamptz < ${before}`;
+  return deleted.count;
+}
+
+/** Lists hub-accepted agent event receipts matching a subject prefix within [since, until). */
+export async function listAcceptedAgentEvents(subjectPrefix: string, since: Date, until: Date): Promise<Array<{ event: { detail?: string }; queuedAt: string }>> {
+  const rows = await sql<Array<{ value: { event: { detail?: string }; queuedAt: string } }>>`SELECT value FROM settings
+    WHERE key LIKE 'webhook.event.%' AND value->>'accepted' = 'true'
+      AND value->'event'->>'subject' LIKE ${`${subjectPrefix}%`}
+      AND (value->>'queuedAt')::timestamptz >= ${since} AND (value->>'queuedAt')::timestamptz < ${until}`;
+  return rows.map((r) => r.value);
 }

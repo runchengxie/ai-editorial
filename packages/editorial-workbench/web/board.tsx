@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { data, Form, Link, useNavigate, useSearchParams } from "react-router";
+import { data, Form, useSearchParams } from "react-router";
+import { Link, useNavigate } from "./shared.tsx";
 import {
   adminPageGet,
   GRAY_HEADERS,

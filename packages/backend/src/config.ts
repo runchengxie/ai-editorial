@@ -31,12 +31,21 @@ function bool(name: string, fallback: boolean): boolean {
   return value === "true";
 }
 
+/** Opt-in for scheduled collection and its worker. External ingest uses a separate token. */
+export const collectionEnabled = () => bool("COLLECT_ENABLED", false);
+/** Model calls and model-dependent alerts honor the same runtime opt-in. */
+export const modelCallsEnabled = () => bool("MODEL_CALLS_ENABLED", false);
+/** Internal Feishu chats, alerts, feedback forwarding and agent hub delivery honor the same runtime opt-in. */
+export const feishuInternalEnabled = () => bool("FEISHU_INTERNAL_ENABLED", false);
+
 export const isProduction = env.NODE_ENV === "production";
 
 /** AIHOT_CREDENTIALS_DIR, else the site's own default (relative to the repository). */
 const credentialsDir = env.AIHOT_CREDENTIALS_DIR || DEPLOYMENT.credentialsDir;
 
 export const config = {
+  /** Optional password for this fork’s authenticated admin pages. */
+  adminPassword: env.ADMIN_PASSWORD || null,
   databaseUrl: str("DATABASE_URL", "postgres://127.0.0.1:5432/aihot"),
   apiPort: int("API_PORT", 3001),
   // Every generated absolute link uses this address, whatever Host a request arrives with.
@@ -48,6 +57,8 @@ export const config = {
   /** false: after the public-address check, CONNECT carries the hostname and the proxy resolves it. */
   egressPinDns: env.EGRESS_PIN_DNS !== "false",
   allowPrivateNetworkFetch: bool("ALLOW_PRIVATE_NETWORK_FETCH", false),
+  // A model API key alone never grants permission to resend an explicit access denial.
+  dashScopeAccessRetriesEnabled: bool("DASHSCOPE_ACCESS_RETRIES_ENABLED", false),
   /** Whole host names of self-hosted feed services on private addresses; only listing fetches use them. */
   privateFeedHosts: (env.PRIVATE_FEED_HOSTS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean),
   feishuContentPushEnabled: bool("FEISHU_CONTENT_PUSH_ENABLED", false),
@@ -63,12 +74,7 @@ export const config = {
   dataDir: str("AIHOT_DATA_DIR", path.join(REPO_ROOT, ".data")),
   // Name of this deployment in alerts ("production" sends them without a prefix).
   environmentName: str("AIHOT_ENVIRONMENT", isProduction ? "production" : "development"),
-  // External-action valve: off unless the environment turns it on, like COLLECT_ENABLED (read by the
-  // worker).
-  modelCallsEnabled: bool("MODEL_CALLS_ENABLED", false),
   devAdmin: env.DEV_AUTH_ROLE === "admin" ? { displayName: env.DEV_AUTH_DISPLAY_NAME || "Dev Admin" } : null,
-  /** The admin password (at least 12 characters), for sites with admin pages. */
-  adminPassword: env.ADMIN_PASSWORD || null,
 };
 
 export type CredentialGroup = "models" | "collectors" | "integrations" | "auth";

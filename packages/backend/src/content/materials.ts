@@ -1,10 +1,12 @@
 // The single entrance for new material from every channel (collectors, external reports, imports).
 // It owns identity, revisions and the timeline rule, so no entrance can bypass them.
-import { sql, type Db, type Tx } from "../db.ts";
+import { inBatches, sql, type Db, type Tx } from "../db.ts";
 import { newArticleId, sha256, stableJson } from "../lib/ids.ts";
 import { identityKeyForUrl, isWechatArticleAddress, normalizeUrl, wechatPostUrl } from "../lib/url.ts";
 import { collapseWhitespace, decodeEntities } from "../lib/text.ts";
-import { publishArticleTx } from "../publication/publish.ts";
+import { publishArticleTx, refreshShownMedia } from "../publication/publish.ts";
+import { hasItemPage } from "../publication/rules.ts";
+import { extractArticleRawMediaUrls } from "../media/revocations.ts";
 import { groupingReset, reconcileMaterialSource } from "./provenance.ts";
 import { editorialPolicy, emit } from "../modules.ts";
 import { presentationAddsMaterial, rebaseTranslation } from "./presentation.ts";
@@ -64,8 +66,12 @@ export interface MaterialResult {
   created: boolean;
   revised: boolean;
   backfill: boolean;
-  /** Provenance moved an unanalysed signal into editorial processing, without a material revision. */
-  processingNeeded?: boolean;
+  /** New or revised material, or an unanalysed signal that now belongs to an editorial source. */
+  processingNeeded: boolean;
+}
+
+function materialResult(articleId: string, change: "created" | "revised" | "promoted" | "unchanged", backfill: boolean): MaterialResult {
+  return { articleId, created: change === "created", revised: change === "revised", processingNeeded: change !== "unchanged", backfill };
 }
 
 // Material first discovered more than this long after its source time is archived by source time,
@@ -75,6 +81,11 @@ export const STALE_ON_DISCOVERY_MS = 48 * 3600 * 1000;
 export const FUTURE_TOLERANCE_MS = 3600 * 1000;
 // A scheduled post can be listed up to a day before the time its page states (fillScheduledPublications).
 export const SCHEDULED_AHEAD_MS = 24 * 3600 * 1000;
+/** A stored date claim that was too early to trust on discovery, but can be filled as a scheduled post. */
+export const scheduledPublicationClaim = sql`published_at_claim > discovered_at + ${FUTURE_TOLERANCE_MS / 1000} * interval '1 second'
+  AND published_at_claim <= discovered_at + ${SCHEDULED_AHEAD_MS / 1000} * interval '1 second'`;
+/** Days a hot_signal article retains its heavy raw/body/x_post payloads before retention compacts them. */
+export const HOT_SIGNAL_PAYLOAD_DAYS = 30;
 
 export interface TimelineDecision {
   publishedAt: Date | null;
@@ -131,8 +142,7 @@ export async function fillPublicationTime(db: Db, articleId: string, claimed: Da
  */
 export async function fillScheduledPublications(sourceId: string): Promise<string[]> {
   const due = await sql<{ id: string }[]>`SELECT id FROM articles WHERE source_id = ${sourceId} AND published_at IS NULL
-    AND published_at_claim > discovered_at + ${FUTURE_TOLERANCE_MS / 1000} * interval '1 second'
-    AND published_at_claim <= discovered_at + ${SCHEDULED_AHEAD_MS / 1000} * interval '1 second'
+    AND ${scheduledPublicationClaim}
     AND published_at_claim <= now() + ${FUTURE_TOLERANCE_MS / 1000} * interval '1 second'`;
   const filled: string[] = [];
   for (const { id } of due) {
@@ -159,6 +169,9 @@ export function isHistorical(a: { backfill: boolean; published_at: Date | null; 
 
 /** Not isHistorical, as a condition on the material row `a` of a query. */
 export const newsCondition = sql`(NOT a.backfill OR a.discovered_at - a.published_at <= make_interval(secs => ${STALE_ON_DISCOVERY_MS / 1000}))`;
+
+/** `processing_error` of a report whose page gave no body and that has no excerpt or post to be judged on (jobs/content.ts). */
+export const NOTHING_TO_JUDGE = "extract: no page body and no excerpt to judge on";
 
 /** No more of the material's text is coming: its body is in, or processing went past fetching one (row `a`). */
 export const textSettled = sql`(a.body_status <> 'pending' OR a.processing_state <> 'new')`;
@@ -266,10 +279,19 @@ export async function upsertMaterial(m: MaterialInput, db: Db = sql): Promise<Ma
   return "begin" in db ? (db as typeof sql).begin(run) : run(db);
 }
 
-async function lockMaterial(db: Db, identityKey: string) {
-  const [existing] = await db<{ id: string; source_id: string; revision: number; content_hash: string | null; backfill: boolean; published_at: Date | null; publication_time: string | null; title: string; body_text: string | null; excerpt: string | null; participation_mode: string }[]>`
-    SELECT a.id, a.source_id, a.revision, a.content_hash, a.backfill, a.published_at, a.publication_time, a.title, a.body_text, a.excerpt, s.participation_mode
-    FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.identity_key = ${identityKey} FOR UPDATE OF a`;
+type PresentationRow = {
+    revision: number; title: string; body_text: string | null; excerpt: string | null; content_hash: string | null;
+    body_html: string | null; cover: Record<string, any> | null; media: MediaItem[];
+    x_post: XPostData | null; x_article: Record<string, any> | null; participation_mode: string;
+  };
+
+async function lockMaterial(db: Db, identityKey: string, presentation: boolean) {
+  const [existing] = await db<(PresentationRow & { id: string; source_id: string; url: string; backfill: boolean; published_at: Date | null; publication_time: string | null; discovered_at: Date; payload_empty: boolean })[]>`
+    SELECT a.id, a.source_id, a.url, a.revision, a.content_hash, a.backfill, a.published_at, a.publication_time, a.discovered_at,
+      (a.body_text IS NULL AND a.body_html IS NULL AND a.x_post IS NULL) AS payload_empty,
+      a.title, a.body_text, a.excerpt, ${presentation ? db`a.body_html, a.cover, a.media, a.x_post, a.x_article`
+        : db`NULL AS body_html, NULL AS cover, NULL AS media, NULL AS x_post, NULL AS x_article`}, s.participation_mode
+    FROM articles a JOIN sources s ON s.id = a.source_id WHERE identity_key = ${identityKey} FOR UPDATE OF a`;
   return existing;
 }
 
@@ -286,7 +308,8 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
   // Most listing entries are already stored. Lock and reuse those rows without attempting an
   // insert of their body and raw payload on every collection. The unique key still arbitrates
   // concurrent first discoveries; after losing that insert, read and lock its winner.
-  let existing = await lockMaterial(db, identityKey);
+  const presentation = m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined;
+  let existing = await lockMaterial(db, identityKey, presentation);
   if (!existing) {
     const newId = m.id ?? newArticleId();
     const hash = contentHash({ title, bodyText: m.bodyText, excerpt: m.excerpt });
@@ -305,25 +328,19 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
                VALUES (${newId}, 1, ${hash}, ${title}, ${m.bodyText ?? null})`;
       await db`INSERT INTO article_discoveries (article_id, source_id, via, discovered_at)
                VALUES (${newId}, ${m.sourceId}, ${m.via}, ${discoveredAt}) ON CONFLICT DO NOTHING`;
-      await reconcileMaterialSource(db, newId, { sourceId: m.sourceId, author: m.author });
-      return { articleId: newId, created: true, revised: false, backfill: t.backfill };
+      await reconcileMaterialSource(db, newId, { sourceId: m.sourceId, author: m.author }, { source_id: m.sourceId, url: m.url });
+      return materialResult(newId, "created", t.backfill);
     }
-    existing = await lockMaterial(db, identityKey);
+    existing = await lockMaterial(db, identityKey, presentation);
   }
   await db`INSERT INTO article_discoveries (article_id, source_id, via, discovered_at)
            VALUES (${existing!.id}, ${m.sourceId}, ${m.via}, ${discoveredAt}) ON CONFLICT DO NOTHING`;
-  const unchanged: MaterialResult = { articleId: existing!.id, created: false, revised: false, backfill: existing!.backfill };
+  const unchanged = materialResult(existing!.id, "unchanged", existing!.backfill);
   // Configuration may have gained a verified publisher since this same discovery channel last
   // saw the URL. Reconcile before accepting any of that channel's material changes.
-  if (await reconcileMaterialSource(db, existing!.id, { sourceId: m.sourceId, author: m.author })) {
-    if (existing!.participation_mode !== "editorial") {
-      const [pending] = await db`SELECT 1 FROM articles a JOIN sources s ON s.id = a.source_id
-        WHERE a.id = ${existing!.id} AND s.participation_mode = 'editorial'
-          AND NOT EXISTS (SELECT 1 FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance IS NOT NULL)`;
-      if (pending) unchanged.processingNeeded = true;
-    }
-    return unchanged;
-  }
+  const attribution = await reconcileMaterialSource(db, existing!.id, { sourceId: m.sourceId, author: m.author }, existing!);
+  if (attribution === "promoted") return materialResult(existing!.id, "promoted", existing!.backfill);
+  if (attribution === "reattributed") return unchanged;
   // Another source listing the same material (an aggregator, a translated mirror, a hot signal) is a
   // discovery only: its title and summary are its own rendering, and taking them made the article flip
   // between the two sources' versions on every fetch. Only the article's own source revises it.
@@ -338,14 +355,27 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
       WHERE id = ${existing!.id}`;
   }
   const time = existing!.published_at ? null : await fillPublicationTime(db, existing!.id, m.publishedAt, FUTURE_TOLERANCE_MS, m.publicationTime);
+  // Compaction strips payloads from hot_signal articles past HOT_SIGNAL_PAYLOAD_DAYS. When a slow
+  // feed re-lists the same headline/date, skip rewriting cleared payloads or raising a fake revision;
+  // genuine title or date corrections still flow into reviseMaterial so revision bumps for compliance.
+  if (
+    existing!.participation_mode === "hot_signal"
+    && existing!.payload_empty
+    && !time
+    && sameBarringLoss(existing!.title, title)
+    && discoveredAt.getTime() - existing!.discovered_at.getTime() >= HOT_SIGNAL_PAYLOAD_DAYS * 86_400_000
+  ) {
+    return unchanged;
+  }
   // What the row will hold after this report: a listing without body keeps the stored (extracted) body.
   const bodyText = m.bodyText ?? existing!.body_text;
   const excerpt = m.excerpt ?? existing!.excerpt;
   const next = contentHash({ title, bodyText, excerpt });
   if (!time && existing!.content_hash === next) {
-    const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
+    if (!presentation) return unchanged;
+    const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined }, existing!);
     if (updated === "revised") {
-      return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
+      return materialResult(existing!.id, "revised", existing!.backfill);
     }
     return unchanged;
   }
@@ -364,19 +394,15 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
   // already. Any earlier version counts, however long ago: a rotation with many variants would
   // otherwise start over, and a real edit reverted later is rare and loses nothing.
   const [seen] = await db`SELECT 1 FROM article_revisions WHERE article_id = ${existing!.id} AND content_hash = ${next} LIMIT 1`;
-  if (!time && seen) {
+  // Text that differs only through character loss or rotating trailing counts is also a previously seen version.
+  const repeat = !time && (seen || (
+    sameBarringLoss(existing!.title, title) && sameBarringLoss(existing!.body_text, bodyText)
+    && (sameBarringLoss(existing!.excerpt, excerpt) || sameBarringLoss(maskTrailingCounts(existing!.excerpt), maskTrailingCounts(excerpt)))
+  ));
+  if (repeat) {
     if (editorialPolicy().reviewAnalysis && (m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined)) {
-      const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
-      if (updated === "revised") return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
-    }
-    return unchanged;
-  }
-  // Nor is the stored version with other characters lost in transit, or with them restored, or with other trailing counts.
-  if (!time && sameBarringLoss(existing!.title, title) && sameBarringLoss(existing!.body_text, bodyText)
-      && (sameBarringLoss(existing!.excerpt, excerpt) || sameBarringLoss(maskTrailingCounts(existing!.excerpt), maskTrailingCounts(excerpt)))) {
-    if (editorialPolicy().reviewAnalysis && (m.bodyHtml !== undefined || m.media !== undefined || m.xPost !== undefined)) {
-      const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined });
-      if (updated === "revised") return { articleId: existing!.id, created: false, revised: true, backfill: existing!.backfill };
+      const updated = await updatePresentation(db, existing!.id, { html: m.bodyHtml, media: m.media, xPost: m.xPost ?? undefined }, existing!);
+      if (updated === "revised") return materialResult(existing!.id, "revised", existing!.backfill);
     }
     return unchanged;
   }
@@ -391,7 +417,7 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
       x_post = coalesce(${m.xPost ? sql.json(m.xPost as never) : null}, x_post)`,
     hash: next, title, bodyText,
   });
-  return { articleId: existing!.id, created: false, revised: true, backfill: time?.backfill ?? existing!.backfill };
+  return materialResult(existing!.id, "revised", time?.backfill ?? existing!.backfill);
 }
 
 /** Caller holds the material lock. A presentation update preserves semantic state unless an editorial policy needs new HTML/media reviewed. */
@@ -399,15 +425,13 @@ export async function updatePresentation(
   db: Db,
   articleId: string,
   next: { html?: string | null; media?: MediaItem[]; xArticleHtml?: string; cover?: Record<string, any> | null; xPost?: XPostData | null },
+  locked?: PresentationRow,
 ): Promise<false | "updated" | "revised"> {
-  const [a] = await db<{
-    revision: number; title: string; body_text: string | null; excerpt: string | null; content_hash: string | null;
-    body_html: string | null; cover: Record<string, any> | null; media: MediaItem[];
-    x_post: XPostData | null; x_article: Record<string, any> | null; participation_mode: string;
-  }[]>`
+  if (Object.values(next).every(value => value == null)) return false;
+  const a = locked ?? (await db<PresentationRow[]>`
     SELECT a.revision, a.title, a.body_text, a.excerpt, a.content_hash, a.body_html, a.cover, a.media,
            a.x_post, a.x_article, s.participation_mode
-    FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id=${articleId} FOR UPDATE OF a`;
+    FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id=${articleId} FOR UPDATE OF a`)[0];
   if (!a) return false;
   const oldXHtml = typeof a.x_article?.html === "string" ? a.x_article.html : null;
   const html = next.html ?? a.body_html;
@@ -466,7 +490,13 @@ export async function updatePresentation(
       THEN CASE WHEN x_article IS NULL THEN jsonb_build_object('html', ${xHtml}::text) ELSE jsonb_set(x_article, '{html}', to_jsonb(${xHtml}::text)) END
       ELSE x_article END
     WHERE id=${articleId}`;
-  await emit("articleChanged", { id: articleId, kind: "body", reason: "body presentation" }, db);
+  await refreshShownMedia(db, articleId);
+  if (a.participation_mode === "editorial") {
+    const [pub] = await db<{ visibility: string }[]>`SELECT visibility FROM publications WHERE article_id = ${articleId}`;
+    if (pub && hasItemPage({ visibility: pub.visibility, sourceMode: a.participation_mode })) {
+      await emit("articleChanged", { id: articleId, kind: "body", reason: "body presentation" }, db);
+    }
+  }
   return "updated";
 }
 
@@ -476,6 +506,32 @@ export async function updatePresentation(
  * grouping, the "adds value" check). The caller holds the row lock and has found the content changed.
  */
 export async function reviseMaterial(db: Db, articleId: string, revision: { set: ReturnType<typeof sql>; hash: string; title: string; bodyText: string | null }): Promise<void> {
+  const [pub] = await db<{ participation_mode: string; visibility: string; eligible: boolean }[]>`
+    SELECT s.participation_mode, p.visibility, p.eligible
+    FROM publications p JOIN sources s ON s.id = p.source_id
+    WHERE p.article_id = ${articleId}`;
+  // Non-editorial rows already off every public surface (including legacy hot_signal rows in
+  // publications) have no public pages or media to withdraw and must not emit CDN purges.
+  const needsRepublish = !!pub && (
+    pub.participation_mode === "editorial"
+    || pub.eligible
+    || (pub.participation_mode === "isolated" && pub.visibility !== "withdrawn")
+  );
+  let previousMediaUrls: string[] = [];
+  if (needsRepublish) {
+    const [oldMedia] = await db<{
+      body_html: string | null;
+      cover: { url?: string } | null;
+      media: Array<{ url?: string; poster?: string }> | null;
+      x_post: { media?: Array<{ url?: string; poster?: string }> } | null;
+      x_article_html: string | null;
+    }[]>`SELECT body_html, cover, media, x_post, x_article->>'html' AS x_article_html FROM articles WHERE id = ${articleId}`;
+    if (oldMedia) {
+      const oldTrs = await db<{ body_html: string | null }[]>`
+        SELECT body_html FROM translations WHERE article_id = ${articleId} AND body_html IS NOT NULL`;
+      previousMediaUrls = extractArticleRawMediaUrls(oldMedia, oldTrs.map((t) => t.body_html));
+    }
+  }
   const [row] = await db<{ revision: number }[]>`
     UPDATE articles SET ${revision.set}, revision = revision + 1, content_hash = ${revision.hash}, ${groupingReset()},
       processing_state = 'new', processing_attempts = 0, processing_retry_at = NULL, processing_error = NULL, processing_queued_at = NULL,
@@ -484,9 +540,66 @@ export async function reviseMaterial(db: Db, articleId: string, revision: { set:
     RETURNING revision`;
   await db`INSERT INTO article_revisions (article_id, revision, content_hash, title, body_text)
            VALUES (${articleId}, ${row!.revision}, ${revision.hash}, ${revision.title}, ${revision.bodyText})`;
-  // Only withdraw an existing projection; the first publication still belongs to completed analysis.
-  if ((await db`SELECT 1 FROM publications WHERE article_id = ${articleId}`).length) {
+  // Only withdraw an existing public/editorial projection; the first publication still belongs to completed analysis.
+  if (needsRepublish) {
     const published = await publishArticleTx(db as Tx, articleId);
-    await emit("articleChanged", { id: articleId, kind: "content", reduced: published?.reduced, reason: "material revision" }, db);
+    await emit("articleChanged", {
+      id: articleId, kind: "content", reduced: published?.reduced, materialRevision: true, reason: "material revision",
+      ...(previousMediaUrls.length ? { extraMediaUrls: previousMediaUrls } : {}),
+    }, db);
   }
+}
+
+/**
+ * Strips heavy payload columns (`body_text`, `body_html`, `x_post`, and bulky `raw` fields) from
+ * `hot_signal` articles older than `before`, keeping the row, dedup keys (`id`, `identity_key`,
+ * `url`, `content_hash`), `title`, timestamps, and `story_signals` intact.
+ * - Articles that carry a passing editorial analysis for their current revision (or an editorial
+ *   override) keep their payloads so downgrading an editorial source to `hot_signal` and restoring
+ *   it later never loses full text, X posts, quotes, or media.
+ * - Retains only the tiny `collectionDetail`, `externalId`, and `mpBrowser` markers inside `raw`
+ *   when present so slow listings never re-fetch detail pages, break external-ID identity reuse,
+ *   or lose WeChat capture window stoppers.
+ */
+export async function pruneExpiredHotSignalPayloads(before: Date): Promise<number> {
+  return inBatches(1000, limit => sql`
+    UPDATE articles SET
+      body_text = NULL,
+      body_html = NULL,
+      x_post = NULL,
+      raw = nullif(
+        jsonb_strip_nulls(jsonb_build_object(
+          'collectionDetail', CASE WHEN jsonb_typeof(raw) = 'object' THEN raw -> 'collectionDetail' END,
+          'externalId', CASE WHEN jsonb_typeof(raw) = 'object' THEN raw -> 'externalId' END,
+          'mpBrowser', CASE WHEN jsonb_typeof(raw) = 'object' THEN raw -> 'mpBrowser' END
+        )),
+        '{}'::jsonb
+      )
+    WHERE id IN (
+      SELECT a.id FROM articles a
+      JOIN sources s ON s.id = a.source_id
+      WHERE s.participation_mode = 'hot_signal'
+        AND a.discovered_at < ${before}
+        AND NOT EXISTS (
+          SELECT 1 FROM analyses an
+          WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance = 'pass'
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM editorial_overrides eo WHERE eo.article_id = a.id
+        )
+        AND (
+          a.body_text IS NOT NULL
+          OR a.body_html IS NOT NULL
+          OR a.x_post IS NOT NULL
+          OR (a.raw IS NOT NULL AND a.raw IS DISTINCT FROM nullif(
+            jsonb_strip_nulls(jsonb_build_object(
+              'collectionDetail', CASE WHEN jsonb_typeof(a.raw) = 'object' THEN a.raw -> 'collectionDetail' END,
+              'externalId', CASE WHEN jsonb_typeof(a.raw) = 'object' THEN a.raw -> 'externalId' END,
+              'mpBrowser', CASE WHEN jsonb_typeof(a.raw) = 'object' THEN a.raw -> 'mpBrowser' END
+            )),
+            '{}'::jsonb
+          ))
+        )
+      LIMIT ${limit} FOR UPDATE OF a
+    )`);
 }

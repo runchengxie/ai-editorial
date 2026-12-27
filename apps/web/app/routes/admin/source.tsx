@@ -1,6 +1,6 @@
 import { SITE } from "@aihot/site";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link } from "../../lib/link";
 import type { Route } from "./+types/source";
 import { REPLACEABLE_SOURCE_KINDS, type AdminSource, type AdminSourceDetail, type AdminSourcePreview, type AdminSourceUpdate } from "@aihot/contracts/admin";
 import { adminGet } from "../../lib/admin.server";

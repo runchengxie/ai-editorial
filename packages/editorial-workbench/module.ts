@@ -1,4 +1,4 @@
-import { en } from "./web/locales/en.ts";
+import { en } from "./shared/locales/en.ts";
 import { defineModule } from "@aihot/contracts/modules";
 export default defineModule({
   name: "editorial-workbench",

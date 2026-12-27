@@ -7,7 +7,7 @@ import {
   project,
   stamp,
 } from "./disclosures.ts";
-import { normalize } from "../web/materials.ts";
+import { normalize } from "../shared/materials.ts";
 
 // Evaluate mentions, not exchange filings. No curated deal key is accepted.
 const terms = funding

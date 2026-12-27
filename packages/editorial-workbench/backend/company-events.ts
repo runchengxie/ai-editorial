@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { normalize } from "../web/materials.ts";
+import { normalize } from "../shared/materials.ts";
 
 const text = z
   .string()

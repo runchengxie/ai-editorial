@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, mock as testMock, test } from "node:test";
 import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
-import { fetchListing } from "@aihot/backend/sources/listing-fetch";
+import { fetchConditionalListing, fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { fetchJsonList } from "@aihot/backend/sources/json-list";
 
 const dispatcher = getGlobalDispatcher();
@@ -30,13 +30,37 @@ beforeEach(async () => {
   await fetchListing(github + "/ready");
 });
 
-function releases(project: string) {
-  return fetchJsonList({
+function source(project: string): Parameters<typeof fetchJsonList>[0] {
+  return {
     id: "fixture-" + project, name: project, kind: "json_list", tier: "T1", participation_mode: "editorial",
     uses: [], interval_minutes: 240, enabled: true, cursor: null, fail_count: 0,
     config: { url: github + "/repos/example/" + project + "/releases", titlePaths: ["name"], urlTemplate: "{raw:url}" },
-  });
+  };
 }
+
+function releases(project: string) {
+  return fetchJsonList(source(project));
+}
+
+test("a conditional 304 holds all queued releases when the GitHub quota is exhausted", async () => {
+  const path = "/repos/example/conditional/releases";
+  const input = source("conditional");
+  const headers = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now / 1000 + 60) };
+  api.intercept({ path }).reply(200, "[]", { headers: { etag: '"v1"' } });
+  api.intercept({ path, headers: { "if-none-match": '"v1"' } }).reply(304, "", { headers });
+  api.intercept({ path: "/resume" }).reply(200, "resumed");
+  const first = await fetchConditionalListing(github + path, input, {});
+  assert.equal(first.notModified, false);
+  const revalidate = fetchConditionalListing(github + path, { ...input, cursor: { listing: first.validator } }, {});
+  const next = fetchListing(github + "/resume");
+  const held = assert.rejects(next, /cooldown/);
+  const unchanged = await revalidate;
+  assert.equal(unchanged.notModified, true);
+  assert.equal(unchanged.validator.etag, '"v1"');
+  await held;
+  now += 60_000;
+  assert.equal((await fetchListing(github + "/resume")).text(), "resumed");
+});
 
 test("an exhausted 403 holds a queued release feed until reset without consuming the next response", async () => {
   const headers = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now / 1000 + 180) };

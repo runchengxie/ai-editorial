@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalize } from "../web/materials.ts";
+import { normalize } from "../shared/materials.ts";
 
 export const key = z.string().trim().min(1).max(240);
 export const stamp = z.iso

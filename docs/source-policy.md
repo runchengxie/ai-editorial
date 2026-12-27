@@ -44,9 +44,15 @@ The current [technical filter](../packages/editorial-magazine/backend/selection.
 
 Guarded HTTP bounds response size and time and checks each redirect destination. Protected requests stay on the original origin. Listing GETs retry eligible transient errors once. A 429 or error with Retry-After stops the retry and pauses later listings on the initial and final origins in that process. The default pause is 60 seconds if the delay is unusable.
 
+RSS, HTML and JSON lists can reuse an ETag or Last-Modified value when the configuration still matches. A 304 is valid only for the recorded destination. The GitHub queue applies the quota headers even on a 304. The in-memory test in `tests/github-listing.standalone.test.ts` covers a waiting second feed and release at the reset time.
+
 The 18 active release feeds share `https://api.github.com`. Direct listing requests to that origin run one at a time within a process. Queue time counts against the caller's deadline. A 403 or 429 ends the request. A response with `x-ratelimit-remaining: 0` holds later requests even when the current result is usable. With both Retry-After and a valid exhausted-quota reset, the later time wins. Repeated GitHub refusals without a usable wait increase the fallback from 1 to 2, 4, 8 and then 16 minutes. A successful response clears the refusal count. The fallback is a local precaution. It does not authorize retrying a denied request.
 
 Other processes, intermediate redirects, detail pages and existing video helpers are outside this queue. Cooldowns do not survive a restart. Shared quotas and universal robots enforcement remain unverified. After the web build, run `npm run test:standalone` to check github-listing, listing-fetch and http-redirects with fixtures.
+
+The scheduling switch does not block a manual preview. Preview can contact a source or incur charges. Existing WeChat source IDs and receipts remain readable. The Dajiala collector is retired and any separate ingest requires authorized material and a configured token. No token or model key is needed for offline review.
+
+An explicit DashScope `403 AccessDenied.Unpurchased` ends that request by default. With separate authorization, `DASHSCOPE_ACCESS_RETRIES_ENABLED=true` permits two further attempts for that exact response, subject to the caller’s deadline and a fresh budget check. It does not enable model calls. An unknown paid outcome always waits for operator investigation and manual release.
 
 ## Evidence for the manual pairing check
 

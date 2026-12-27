@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { FIRST_ONLINE_MIGRATION, migrationPlan } from "./migration-safety.ts";
+import { FIRST_ONLINE_MIGRATION, migrationDataPlacementViolations, migrationPlan } from "./migration-safety.ts";
 
 // Only the established one-to-one layout moves can preserve deployed history.
 const canonical = (file: string) => file.replace(/^database\/migrations\//, "packages/backend/migrations/")
@@ -31,7 +31,9 @@ export function checkMigrations(root: string, base: string): string[] {
       problems.push(`${file}: new migrations start at ${String(FIRST_ONLINE_MIGRATION).padStart(4, "0")} and use NNNN_name.sql`);
       continue;
     }
-    try { migrationPlan(readFileSync(path.join(root, file), "utf8")); }
+    const sqlText = readFileSync(path.join(root, file), "utf8");
+    for (const issue of migrationDataPlacementViolations(sqlText)) problems.push(`${file}: ${issue}`);
+    try { migrationPlan(sqlText); }
     catch (error) { problems.push(`${file}: ${(error as Error).message}`); }
   }
   return problems;

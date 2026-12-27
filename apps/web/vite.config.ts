@@ -1,12 +1,13 @@
+import { mkdir, readdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 import { isApiOwned, resolveRedirect } from "@aihot/contracts/http-policy";
 import { DEPLOYMENT } from "@aihot/site";
-import { proxyToApi } from "./app/lib/api-proxy.server.ts";
+import { clientHeaders, proxyToApi } from "./app/lib/api-proxy.server.ts";
 
-/** Development stand-in for the production web server: the shared redirect table and api-owned path routing. */
+/** Development uses the standalone listener's forwarding policy without a trusted proxy. */
 function devEdge(): Plugin {
   return {
     name: "aihot-dev-edge",
@@ -25,16 +26,45 @@ function devEdge(): Plugin {
           return res.end();
         }
         if (!isApiOwned(pathname)) return next();
-        // The api sees the Host it gets in production.
-        if (DEPLOYMENT.originHost) req.headers.host = DEPLOYMENT.originHost;
-        proxyToApi(req, res);
+        const headers = clientHeaders(req);
+        if (DEPLOYMENT.originHost) headers.host = DEPLOYMENT.originHost;
+        proxyToApi(req, res, headers);
       });
     },
   };
 }
 
+/** Generate hidden client SourceMaps and move them out of `client/assets` into private `build/maps`. */
+function privateClientSourcemaps(): Plugin {
+  return {
+    name: "aihot-private-sourcemaps",
+    apply: "build",
+    configEnvironment(name, config) {
+      // Keep logical assignment and optional chaining out of the shared chunk on older Blink shells.
+      if (name === "client") return { build: { ...config.build, target: ["chrome79", "safari16", "firefox104"], sourcemap: "hidden" } };
+      return undefined;
+    },
+    async closeBundle() {
+      const env = (this as { environment?: { name?: string; config?: { build?: { outDir?: string; ssr?: unknown } } } }).environment;
+      const outDir = env ? (env.name === "client" ? env.config?.build?.outDir : undefined) : undefined;
+      if (!outDir) return;
+      const assetsDir = path.join(outDir, "assets");
+      const mapsDir = path.resolve(outDir, "../maps");
+      const entries = await readdir(assetsDir, { recursive: true, withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.endsWith(".js.map")) continue;
+        const from = path.join(entry.parentPath, entry.name);
+        const rel = path.relative(assetsDir, from);
+        const to = path.join(mapsDir, rel);
+        await mkdir(path.dirname(to), { recursive: true });
+        await rename(from, to);
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [devEdge(), tailwindcss(), reactRouter()],
+  plugins: [devEdge(), tailwindcss(), reactRouter(), privateClientSourcemaps()],
   // The modules' pages import the engine's web code by this name (tsconfig.json paths).
   resolve: { alias: { "@aihot/web/": `${path.resolve(import.meta.dirname, "app")}/` } },
   server: { port: 3000, strictPort: true },
@@ -50,7 +80,7 @@ export default defineConfig({
           groups: [
             { name: "framework", test: /node_modules[\\/](?:react|react-dom|scheduler|react-router|@react-router|cookie|set-cookie-parser|turbo-stream)[\\/]/, priority: 30 },
             { name: "shared", test: /apps[\\/]web[\\/]app[\\/](?:(?!features[\\/]|routes[\\/])|features[\\/]search[\\/])|[\\/](?:industry|site)[\\/]/, minShareCount: 2, priority: 10 },
-            { name: "feed", test: /apps[\\/]web[\\/]app[\\/]features[\\/](?:feed[\\/]|hot[\\/]|item[\\/]preview\.)/, minShareCount: 2, priority: 10 },
+            { name: "feed", test: /apps[\\/]web[\\/]app[\\/]features[\\/](?:feed[\\/]|hot[\\/]|item[\\/]preview\.)|packages[\\/]contracts[\\/]src[\\/]mentions\.ts$/, minShareCount: 2, priority: 10 },
           ],
         },
       },

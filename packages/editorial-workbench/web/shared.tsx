@@ -1,19 +1,17 @@
 import { useEffect, useState, cloneElement, type ReactElement } from "react";
 import { message, type Locale } from "./locale.ts";
-import type { MessageKey } from "./locales/en.ts";
+import type { MessageKey } from "../shared/locales/en.ts";
+import { readRaw, writeRaw } from "../../../apps/web/app/lib/browser-storage.ts";
+export { Link, useNavigate } from "../../../apps/web/app/lib/link.tsx";
+
 export function useLocale() {
   const [locale, setLocale] = useState<Locale>("en");
   useEffect(() => {
-    try {
-      if (localStorage.getItem("editorial.locale") === "zh-CN")
-        setLocale("zh-CN");
-    } catch {}
+    if (readRaw("editorial.locale") === "zh-CN") setLocale("zh-CN");
   }, []);
   const choose = (v: Locale) => {
     setLocale(v);
-    try {
-      localStorage.setItem("editorial.locale", v);
-    } catch {}
+    writeRaw("editorial.locale", v);
   };
   return { locale, choose, t: (key: MessageKey) => message(locale, key) };
 }
@@ -54,8 +52,8 @@ export function Language({
         value={locale}
         onChange={(e) => choose(e.target.value as Locale)}
       >
-        <option value="en">English</option>
-        <option value="zh-CN">简体中文</option>
+        <option value="en">{t("englishName")}</option>
+        <option value="zh-CN">{t("chineseName")}</option>
       </select>
     </label>
   );
