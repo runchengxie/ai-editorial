@@ -97,6 +97,93 @@ test("compare all cross-document lots without using stage or the labels as predi
     reportPairs(data, [{ left: "a", right: "missing", same: false }]),
   );
 });
+const procurement = { ...tender, ocid: "ocds-a12b34-Example-A" };
+test("a later contract can share a procurement lot despite a new reference and delivery area", () => {
+  const a = {
+    ...report("a", { ...procurement, stage: "contract" }),
+    location: "framework contract 1, lot 01",
+  };
+  const b = {
+    ...report("b", {
+      ...procurement,
+      stage: "contract",
+      project: "RFQ 10-ORDER-3",
+      region: "NW,NE",
+    }),
+    location: "contract 3, lot 01",
+  };
+  const result = reportPairs(batch(b, a), [pair]);
+  assert.deepEqual(result.pairs, reportPairs(batch(a, b), [reversed]).pairs);
+  assert.equal(result.audit.true_merges, 1);
+  assert.equal(result.mentions, 2);
+  assert.deepEqual(result.pairs[0], {
+    left: "a",
+    right: "b",
+    scope: "procurement_lot",
+    match: true,
+    differences: ["region", "project"],
+    missing: [],
+    days: null,
+  });
+  assert.doesNotMatch(JSON.stringify(result), /ocds-|ORDER-3|contract 3/);
+});
+test("published process and lot identifiers are exact and cannot stand in for each other", () => {
+  const check = (a: object, b: object) =>
+    reportPairs(batch(report("a", a), report("b", b)), [pair]);
+  for (const [fields, field] of [
+    [{ ocid: "ocds-a12b34-example-A" }, "ocid"],
+    [{ ocid: "ocds-a12b35-Example-A" }, "ocid"],
+    [{ lot: "1" }, "lot"],
+    [{ lot: "０１" }, "lot"],
+  ] as const) {
+    const result = check(procurement, { ...procurement, ...fields });
+    assert.equal(result.pairs[0].match, false);
+    assert.deepEqual(result.pairs[0].differences, [field]);
+    assert.equal(result.audit.missed_merges, 1);
+  }
+  for (const [subject, field] of [
+    [tender, "ocid"],
+    [{ ...procurement, lot: null }, "lot"],
+  ] as const) {
+    for (const result of [
+      check(subject, procurement),
+      check(procurement, subject),
+    ]) {
+      assert.equal(result.pairs[0].match, null);
+      assert.deepEqual(result.pairs[0].missing, [field]);
+      assert.equal(result.audit.unknown_pairs, 1);
+    }
+  }
+  const legacy = check(tender, { ...tender, lot: "０１" });
+  assert.equal(legacy.pairs[0].match, true);
+  assert.ok(!("scope" in legacy.pairs[0]));
+});
+test("reject malformed procurement identifiers and keep them out of non-procurement records", () => {
+  const parse = (fields: object) =>
+    reportPairs(batch(report("a", procurement), report("b", fields)));
+  for (const ocid of [
+    "RFQ-10",
+    "ocds-abc-x",
+    "ocds-A12b34-x",
+    "ocds-a12b34-",
+    "ocds-a12b34-with space",
+    "ocds-a12b34-null\u0000",
+    "ocds-a12b34-" + "x".repeat(240),
+  ])
+    assert.throws(() => parse({ ...tender, ocid }));
+  for (const stage of ["supply", "patent_grant", "hiring"])
+    assert.throws(() => parse({ ...procurement, stage }));
+  assert.throws(() => parse({ ...financing, ocid: procurement.ocid }));
+  assert.deepEqual(
+    reportPairs(
+      batch(report("a", procurement), {
+        ...report("b", procurement),
+        issuer: "Other",
+      }),
+    ).pairs,
+    [],
+  );
+});
 test("funding reports retain missing fields, qualified amounts and competing terms", () => {
   const a = report("a", financing);
   const compare = (fields: object, day: string | null = "2026-02-01") =>

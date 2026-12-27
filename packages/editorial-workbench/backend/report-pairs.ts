@@ -16,6 +16,28 @@ const terms = funding
     qualifier: z.enum(["exact", "over", "under", "approximate"]).nullable(),
   })
   .refine((r) => (r.amount === null) === (r.qualifier === null));
+// An OCDS process ID is a source field, never a curated grouping label.
+// Validate the published prefix and preserve the case of the local component.
+const projectMention = project
+  .extend({
+    ocid: z
+      .string()
+      .max(240)
+      .regex(/^ocds-[a-z0-9]{6}-[^\s\p{C}]+$/u)
+      .optional(),
+  })
+  .refine(
+    (s) =>
+      !s.ocid ||
+      [
+        "tender",
+        "candidate",
+        "award",
+        "contract",
+        "acceptance",
+        "termination",
+      ].includes(s.stage),
+  );
 const report = z.strictObject({
   id: key,
   issuer: key,
@@ -30,7 +52,7 @@ const report = z.strictObject({
     }),
   location: key,
   day: z.iso.date().nullable(),
-  subject: z.discriminatedUnion("type", [project, terms]),
+  subject: z.discriminatedUnion("type", [projectMention, terms]),
 });
 const collection = z.strictObject({
   schema: z.literal("diligence-reports.v1"),
@@ -51,14 +73,23 @@ function compare(left: Report, right: Report) {
     missing: string[] = [];
   let match: boolean | null = null;
   let days: number | null = null;
+  let scope: "procurement_lot" | undefined;
   if (a.type === "project" && b.type === "project") {
-    for (const field of ["region", "project", "lot"] as const) {
-      const x = a[field],
-        y = b[field];
-      if (x === null || y === null) missing.push(field);
-      else if (normalize(x) !== normalize(y)) differences.push(field);
+    for (const field of ["region", "project"] as const)
+      if (normalize(a[field]) !== normalize(b[field])) differences.push(field);
+    if (a.lot === null || b.lot === null) missing.push("lot");
+    if (a.ocid || b.ocid) {
+      // A call-off can have its own reference and delivery area. Keep both
+      // discrepancies visible. Sharing a lot says nothing about contract identity.
+      scope = "procurement_lot";
+      if (a.lot && b.lot && a.lot !== b.lot) differences.push("lot");
+      if (!a.ocid || !b.ocid) missing.push("ocid");
+      else if (a.ocid !== b.ocid) differences.push("ocid");
+      if (!missing.length) match = a.ocid === b.ocid && a.lot === b.lot;
+    } else if (a.lot && b.lot) {
+      if (normalize(a.lot) !== normalize(b.lot)) differences.push("lot");
+      match = !differences.length;
     }
-    if (!missing.length) match = !differences.length;
   } else if (a.type === "funding" && b.type === "funding") {
     const one = { ...a, amount: decimal(a.amount) },
       two = { ...b, amount: decimal(b.amount) };
@@ -84,7 +115,15 @@ function compare(left: Report, right: Report) {
         match = false;
     }
   }
-  return { left: left.id, right: right.id, match, days, differences, missing };
+  return {
+    left: left.id,
+    right: right.id,
+    ...(scope ? { scope } : {}),
+    match,
+    days,
+    differences,
+    missing,
+  };
 }
 
 export function reportPairs(input: unknown, comparisons: unknown = []) {

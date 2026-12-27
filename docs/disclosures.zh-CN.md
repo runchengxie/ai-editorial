@@ -51,7 +51,9 @@ node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json 
 
 每条提及填写稳定编号、已确认的主体（采购场景用采购方）、规范的 HTTPS 文档地址和单独的位置。day 按复核时区填写报道日期，未知填 null。observed 记录复核时间。每次核对 2 至 100 条提及。这里只评测匹配，历史筛选仍用 E1 的真实时间和版本。
 
-- 同一主体、同一类型的不同文档两两配对，每对只算一次。按项目参考号、地区和标包比较，统一大小写、空格与 Unicode，保留前导零。阶段分开记录。标包未知时待核，不能用合同序号补标包号。
+- 同一主体、同一类型的不同文档两两配对，每对只算一次。双方均无采购流程编号时，按项目参考号、地区和标包比较，统一大小写、空格与 Unicode，保留前导零。阶段分开记录。标包未知时待核，不能用合同序号补标包号。
+- 采购公告明载[采购流程编号（OCID）](https://standard.open-contracting.org/latest/en/schema/identifiers/)时，才在报告的 `subject` 中加上该字段，例如模拟值 `"ocid":"ocds-a12b34-Example-A"`。工具只检查格式和 240 字符的长度上限，不联网核实发布者或编号。合同序号和页码保留在 `location` 中。
+- 任一方提供 OCID，程序就用 `scope: "procurement_lot"` 标明只核对[同一采购流程中的同一标包](https://extensions.open-contracting.org/en/extensions/lots/master/)。双方的 OCID 和标包号都要齐全，缺一项则 `match` 为 null。标包号去除首尾空格后，两种编号都逐字比较，区分大小写。即使 `match` 为 true，仍应查看 `differences` 中的地区和项目参考号变化。不能据此合并合同或累计金额。
 - 融资可把 subject 换为 `{"type":"funding","currency":"USD","amount":"12000000","qualifier":"exact","round":null}`。金额用货币基本单位，未知字段填 null。qualifier 取 exact、over、under、approximate，缺金额时填 null。报道日期相隔最多 31 天时，只有币种相同、正数金额精确相等且已知轮次不冲突才判为同一轮。相隔更久时，只有明确轮次不同或同币种的精确金额不同才判为不同轮。其余待核。这一规则不能可靠识别追加融资或金额相同的相邻轮次。
 - 人工判断可填 null。缺标签和判断为 null 都计入 unlabelled。unknown_pairs 表示有标签但程序未判定，checked 只计有标签且程序给出判断的配对。两种核查都拒绝自配对、重复或反向重复的标签。报告模式还会拒绝范围外标签。逐对查看 differences、missing 和 match，不经第三条材料传递合并。
 
@@ -71,5 +73,11 @@ node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json 
 [8f60558](https://github.com/runchengxie/research-desk/commit/8f60558d5dfe14b0747d01c12eb6c263508fdf5a) 确定规则后，另选两份公告复核。坎伯兰议会的[充电设施招标公告](https://www.find-tender.service.gov.uk/Notice/077709-2025/PDF#page=1)（2025 年 11 月 27 日）和[游乐设施合同公告](https://www.find-tender.service.gov.uk/Notice/086433-2025/PDF#page=1)（2025 年 12 月 30 日）都有 1、2 号标包。招标公告是旧版，项目参考号见第 5 页。合同公告的参考号见第 1 页。按采购流程编号和采购内容核对，两者属于不同项目。
 
 跨文档的 4 对均正确分开，包括标包号相同的 2 对。传入人工判断前后，程序的判断一致。这组材料只能检查误合并，无法衡量漏配。仍由同一人标注，结果与首组分开报告。
+
+### 同一标包的项目参考号发生变化
+
+英国柯克利斯议会的[招标公告](https://www.find-tender.service.gov.uk/Notice/035005-2025/PDF#page=1)（2025 年 6 月 25 日）和[框架合同公告](https://www.find-tender.service.gov.uk/Notice/073100-2025/PDF#page=1)（2025 年 11 月 12 日）都把阁楼保温列为 1 号标包，把墙体空腔保温列为 2 号标包。[后续直接授标公告](https://www.find-tender.service.gov.uk/Notice/020733-2026/PDF#page=1)（2026 年 3 月 9 日）把第 3 份合同列在 1 号标包下。项目参考号已变，公告列出的履约地区范围也更广。三份公告第 1 页的 OCID 相同。
+
+五条记录共 8 对跨文档组合。原规则找到 4 对已知关联中的 2 对。只补入公告明载的 OCID 后，4 对关联全部找回。两次核查都正确分开了 4 对无关记录。框架合同与后续授标合同仍分开保留。整理者判定关联时也参考了 OCID，这组结果只能验证字段用法。估算准确率还需要其他采购项目和独立标注。
 
 Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
