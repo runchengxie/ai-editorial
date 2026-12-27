@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { readSnapshot } from "./research-search.ts";
 import { disclosures, diligence } from "../backend/disclosures.ts";
+import { reportPairs } from "../backend/report-pairs.ts";
 import { timeline, projection } from "../backend/company-review.ts";
 
 async function read(file: string) {
@@ -14,6 +15,7 @@ async function run() {
     options: {
       catalog: option,
       pairs: option,
+      reports: option,
       store: option,
       social: option,
       review: option,
@@ -27,7 +29,24 @@ async function run() {
       "as-of": option,
     },
   });
-  const { "as-of": asOf, catalog, pairs, store, social, review, ...filter } = v;
+  const {
+    "as-of": asOf,
+    catalog,
+    pairs,
+    reports,
+    store,
+    social,
+    review,
+    ...filter
+  } = v;
+  if (reports !== undefined) {
+    if (Object.keys(v).some((k) => k !== "reports" && k !== "pairs"))
+      throw Error();
+    return reportPairs(
+      await read(reports),
+      pairs === undefined ? [] : await read(pairs),
+    );
+  }
   if (!store) {
     if (!catalog || review || social) throw Error();
     const filings = disclosures(await read(catalog), { asOf, ...filter });

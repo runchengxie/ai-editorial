@@ -26,3 +26,38 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 - Review locally with `{"schema":"event-review.v1","approved":true,"as_of":"2026-02-03T00:00:00.000Z","items":[{"id":"demo-01","sha256":"REPLACE","source":"https://example.org/notice","en":"Trial","zh-CN":"试用"}]}`. Substitute the real UTC approval time, latest claim digest and an exact original evidence HTTPS URL without query or fragment. The E1 demo uses a label and needs a new version with the URL. Review the public wording and rights before approval. The file is an operator attestation, not authentication. Reviews expire after 24 hours. Only bilingual copy, source, availability and dispute flag reach the Pages projection. This command never publishes.
 
 For offline matching evaluation only, add `--pairs labels.json` to the first command with human judgments such as `[{"left":"notice-1","right":"notice-2","same":false}]`. The audit counts false merges, missed merges and unresolved pairs separately. Never use evaluation labels as historical features.
+
+## Check report pairs without preassigning deals
+
+Use this offline check for authorized notices and news outside the exchange index. Save this synthetic example as reports.json and `[{"left":"a","right":"b","same":true}]` as pairs.json outside Git. The first command proposes one match. The second scores it. Neither persists a link.
+
+```json
+{"schema":"diligence-reports.v1","observed":"2026-02-15T12:00:00Z","reports":[
+ {"id":"a","issuer":"Buyer","source":"https://example.org/award","location":"p1","day":"2026-02-01","subject":{"type":"project","project":"RFQ 10","region":"NW","lot":"01","stage":"award"}},
+ {"id":"b","issuer":"Buyer","source":"https://example.org/contract","location":"p2","day":"2026-02-11","subject":{"type":"project","project":"RFQ 10","region":"NW","lot":"01","stage":"contract"}}
+]}
+```
+
+```sh
+node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json
+node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json --pairs pairs.json
+```
+
+Give each mention a stable ID, a resolved issuer (the buyer for procurement), a canonical HTTPS document URL, a separate locator and the publication day in the review time zone or null. Record the review time in observed. This diagnostic accepts 2–100 mentions. It does not support historical selection. Preserve actual timestamps and versions in E1.
+
+- Compare all unordered pairs across distinct document URLs within each issuer and subject type. Normalize case, whitespace and Unicode for project reference, region and lot. Keep leading zeros. Stages remain separate. Missing lots require review. A contract number cannot supply a lot number.
+- For funding, replace subject with `{"type":"funding","currency":"USD","amount":"12000000","qualifier":"exact","round":null}`. Use base currency units and null for unknown fields. Qualifier is exact, over, under, approximate or null if the amount is absent. Reports at most 31 calendar days apart require equal exact positive amounts in the same currency with no conflicting round. For longer gaps, separate the pair only for different known rounds or unequal exact amounts in one currency. Leave other pairs unresolved. This is a check on reported terms. It cannot identify extensions or distinguish every similarly sized deal.
+- Use null for an undecidable reference judgment. Omitted and null judgments count as unlabelled. unknown_pairs counts abstentions on labelled pairs. checked counts decisions with a label. Self-pairs and duplicate or reversed labels fail both audit modes. Here an out-of-scope label also fails. Inspect differences, missing and match for each pair before acting. No transitive merging.
+
+### Manual check on 27 December 2026
+
+The two Bradford notices describe a [two-lot award](https://www.find-tender.service.gov.uk/Notice/069506-2025) and [signed contracts](https://www.find-tender.service.gov.uk/Notice/072788-2025). The scope names two lots. The aggregate supplier entry does not establish a unique lot. The financing comparison used an [earlier Wayve round](https://assets.publishing.service.gov.uk/media/62ff438c8fa8f504cdec92df/cam-2025-realising-benefits-self-driving-vehicles.pdf#page=69), the [7 May 2024 announcement](https://www.gov.uk/government/news/vote-of-confidence-in-uk-economy-as-british-ai-company-wayve-secures-over-1-billion-to-develop-ai-for-self-driving-vehicles) and the [10 May](https://www.gov.uk/government/news/leading-tech-firms-invest-over-2-billion-in-the-uk-in-one-week) and [21 May](https://www.gov.uk/government/news/british-ai-pioneers-share-1-million-in-prizes-as-government-unveils-inaugural-manchester-prize-finalists) reports. The 10 May amount is a lower bound. Repeated reporting adds no independent confirmation.
+
+| Cross-document pairs | Reference unknown | Abstained on known label | Matched correctly | Separated correctly | False merges / missed merges among decisions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Procurement (6) | 2 | 0 | 2 | 2 | 0 / 0 |
+| Funding (6) | 0 | 3 | 1 | 2 | 0 / 0 |
+
+The rule decided 7 of 10 labelled pairs. It found three of five known links. Two links and one non-link still need review. Merging everything within the same issuer and type would have combined five unrelated pairs. One reviewer assigned labels using the [procurement process identifier](https://standard.open-contracting.org/latest/en/schema/identifiers/), lot descriptions and references to earlier announcements. The reviewer saw the sources before setting the rule. This is a small exploratory check. Test unseen projects and independent labels before estimating error rates.
+
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).

@@ -6,7 +6,7 @@ Does a production announcement prove that a specific model shipped? Start with a
 
 [Filings, discussion and review](disclosures.md) · [Collection policy](source-policy.md)
 
-Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles two export formats and RSS pending authorized real samples. E2 indexes local mainland and SEC filings. Hong Kong and Japan require separate rights, identifier and timezone review. E3 tests lots and financing conflicts pending real match error measurement. E4 counts attributed roots. P1 passed a [bilingual reader preview](https://github.com/runchengxie/research-desk-pages/pull/10) without publication. [Q1 timing and forecast audit](https://github.com/runchengxie/quant-alternative-data/pull/71) and [Q2 session controls](https://github.com/runchengxie/global-market-research/pull/143) passed synthetic integration. Historical coverage and real out-of-sample results remain open.
+Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles two export formats and RSS pending authorized real samples. E2 indexes local mainland and SEC filings. Hong Kong and Japan require separate rights, identifier and timezone review. E3 has a [first manual check on six public documents](disclosures.md). E4 counts attributed roots. P1 passed a [bilingual reader preview](https://github.com/runchengxie/research-desk-pages/pull/10) without publication. [Q1 timing and forecast audit](https://github.com/runchengxie/quant-alternative-data/pull/71) and [Q2 session controls](https://github.com/runchengxie/global-market-research/pull/143) passed synthetic integration. Six of 20 [semiconductor earnings releases](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.md) had complete times and originals. All six arrived after their first post-release open. Product delivery coverage and out-of-sample tests remain open.
 
 ## Current scope
 
@@ -23,7 +23,8 @@ Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles tw
 
 ## Second release · Diligence and research
 
-- [ ] **E3 · E1 + E2.** Review one multi-lot tender and one multiply reported funding round. Separate bids, candidates, awards, contracts, acceptance and cancellations. Verify currency, amount and round. Extend to patent applications, grants, hiring and supply chains. Count false merges, splits and unresolved cases.
+- [x] **E3 · E1 + E2.** Checked a two-lot procurement and a financing covered by multiple reports. Ten of 12 pairs had a reference judgment. The rule decided seven with zero false or missed merges among those decisions. It recovered three of five known links. Awards and contracts have real examples. Bids, candidates, acceptance and termination have synthetic tests.
+  - [ ] Check missed links on unseen projects with independent labels. Extend real checks to patent applications, grants, hiring and supply chains.
 - [x] **E4 · E2 + S1.** Separate attention, independent sources and claim status. Ten copies of a disclosure must add no independent evidence. A correction only affects later versions.
 - [x] **P1 · Research Desk Pages after E1.** Build internal timelines, counterevidence and open questions first. Publish only reviewed projections. Test private fields, old versions, stale inputs, bilingual links and RSS. Keep the last successful deployment on failure.
 - [ ] **Q1 · Alternative data after E3/E4.** Coordinate with [R3](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.md). Derive availability with exchange calendars. Report coverage, gaps, revisions and delay before testing out-of-sample incremental value. Start with one sector, target ten market-wide years and assess fifteen. Never invent missing vintages.

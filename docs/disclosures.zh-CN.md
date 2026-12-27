@@ -26,3 +26,38 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 - 本地审核文件示例为 `{"schema":"event-review.v1","approved":true,"as_of":"2026-02-03T00:00:00.000Z","items":[{"id":"demo-01","sha256":"REPLACE","source":"https://example.org/notice","en":"Trial","zh-CN":"试用"}]}`。换成真实 UTC 审核时间、最新主张摘要和原始依据中的 HTTPS 网址，不带查询或片段。E1 示例仅有标签，需追加含网址的版本。审核者须检查公开措辞和使用权。文件记录人工批准，不提供身份认证，24 小时后失效。Pages 投影仅含双语文案、来源、可用时间和争议标记。命令不发布内容。
 
 离线评估匹配时，第一条命令可加 `--pairs labels.json`，传入人工判定，例如 `[{"left":"notice-1","right":"notice-2","same":false}]`。audit 分别统计误合并、漏合并和无法确认的配对。不得将评估标签用于历史特征。
+
+## 不预填融资编号的配对核查
+
+有权使用的采购公告和新闻可以单独复核。把模拟报告保存为 reports.json，另将 `[{"left":"a","right":"b","same":true}]` 保存为 pairs.json。两个文件都放在 Git 外。第一条命令会建议匹配一对，第二条对照标签计分。命令不会写入关联关系。
+
+```json
+{"schema":"diligence-reports.v1","observed":"2026-02-15T12:00:00Z","reports":[
+ {"id":"a","issuer":"Buyer","source":"https://example.org/award","location":"p1","day":"2026-02-01","subject":{"type":"project","project":"RFQ 10","region":"NW","lot":"01","stage":"award"}},
+ {"id":"b","issuer":"Buyer","source":"https://example.org/contract","location":"p2","day":"2026-02-11","subject":{"type":"project","project":"RFQ 10","region":"NW","lot":"01","stage":"contract"}}
+]}
+```
+
+```sh
+node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json
+node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json --pairs pairs.json
+```
+
+每条提及填写稳定编号、已确认的主体（采购场景用采购方）、规范的 HTTPS 文档地址和单独的位置。day 按复核时区填写报道日期，未知填 null。observed 记录复核时间。每次核对 2 至 100 条提及。这里只评测匹配，历史筛选仍用 E1 的真实时间和版本。
+
+- 同一主体、同一类型的不同文档两两配对，每对只算一次。按项目参考号、地区和标包比较，统一大小写、空格与 Unicode，保留前导零。阶段分开记录。标包未知时待核，不能用合同序号补标包号。
+- 融资可把 subject 换为 `{"type":"funding","currency":"USD","amount":"12000000","qualifier":"exact","round":null}`。金额用货币基本单位，未知字段填 null。qualifier 取 exact、over、under、approximate，缺金额时填 null。报道日期相隔最多 31 天时，只有币种相同、正数金额精确相等且已知轮次不冲突才判为同一轮。相隔更久时，只有明确轮次不同或同币种的精确金额不同才判为不同轮。其余待核。这一规则不能可靠识别追加融资或金额相同的相邻轮次。
+- 人工判断可填 null。缺标签和判断为 null 都计入 unlabelled。unknown_pairs 表示有标签但程序未判定，checked 只计有标签且程序给出判断的配对。两种核查都拒绝自配对、重复或反向重复的标签。报告模式还会拒绝范围外标签。逐对查看 differences、missing 和 match，不经第三条材料传递合并。
+
+### 2026 年 12 月 27 日手工核查
+
+布拉德福德的[中标公告](https://www.find-tender.service.gov.uk/Notice/069506-2025)列出两个标包，[签约公告](https://www.find-tender.service.gov.uk/Notice/072788-2025)分别列明合同。中标公告里的供应商汇总项不能唯一对应到某个标包。融资对照采用 [Wayve 早期轮次](https://assets.publishing.service.gov.uk/media/62ff438c8fa8f504cdec92df/cam-2025-realising-benefits-self-driving-vehicles.pdf#page=69)、[2024 年 5 月 7 日公告](https://www.gov.uk/government/news/vote-of-confidence-in-uk-economy-as-british-ai-company-wayve-secures-over-1-billion-to-develop-ai-for-self-driving-vehicles)及 [5 月 10 日](https://www.gov.uk/government/news/leading-tech-firms-invest-over-2-billion-in-the-uk-in-one-week)、[5 月 21 日](https://www.gov.uk/government/news/british-ai-pioneers-share-1-million-in-prizes-as-government-unveils-inaugural-manchester-prize-finalists)的报道。5 月 10 日只给出金额下限，重复报道不能增加独立证据数。
+
+| 跨文档配对 | 人工无法判定 | 有标签、程序待核 | 正确合并 | 正确分开 | 已判定中的误合并 / 漏合并 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 采购（6 对） | 2 | 0 | 2 | 2 | 0 / 0 |
+| 融资（6 对） | 0 | 3 | 1 | 2 | 0 / 0 |
+
+10 对有判断依据，程序判定 7 对。5 对已知关联中找到 3 对，另有 2 对关联和 1 对无关材料待核。若把同一主体同类材料全部合并，会错合 5 对。整理者按[采购流程编号](https://standard.open-contracting.org/latest/en/schema/identifiers/)、标包说明和前后报道的引用关系判定。整理者只有一人，制定规则前已看过材料。估计总体误差还需新项目和独立标注。
+
+Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).

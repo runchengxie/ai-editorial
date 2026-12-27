@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { normalize } from "../web/materials.ts";
 
-const key = z.string().trim().min(1).max(240);
-const stamp = z.iso
+export const key = z.string().trim().min(1).max(240);
+export const stamp = z.iso
   .datetime({ offset: true })
   .refine((s) => Number.isFinite(Date.parse(s)) && !/\.\d{4}/.test(s));
 const market = z.enum(["SSE", "SZSE", "BSE", "SEC"]);
@@ -31,28 +31,27 @@ const stage = z.enum([
   "hiring",
   "supply",
 ]);
-const subject = z.discriminatedUnion("type", [
-  z.strictObject({
-    type: z.literal("project"),
-    project: key,
-    lot: key.nullable(),
-    region: key,
-    stage,
-  }),
-  z.strictObject({
-    type: z.literal("funding"),
-    deal: key,
-    currency: z
-      .string()
-      .regex(/^[A-Z]{3}$/)
-      .nullable(),
-    amount: z
-      .string()
-      .regex(/^(0|[1-9]\d*)(\.\d+)?$/)
-      .nullable(),
-    round: key.nullable(),
-  }),
-]);
+export const project = z.strictObject({
+  type: z.literal("project"),
+  project: key,
+  lot: key.nullable(),
+  region: key,
+  stage,
+});
+export const funding = z.strictObject({
+  type: z.literal("funding"),
+  deal: key,
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .nullable(),
+  amount: z
+    .string()
+    .regex(/^(0|[1-9]\d*)(\.\d+)?$/)
+    .nullable(),
+  round: key.nullable(),
+});
+const subject = z.discriminatedUnion("type", [project, funding]);
 const filing = z
   .strictObject({
     id: key,
@@ -157,6 +156,25 @@ export function disclosures(input: unknown, opts: Filter = {}) {
   );
 }
 
+export function pairId(left: string, right: string) {
+  return JSON.stringify([left, right].sort());
+}
+export function pairLabels(input: unknown, allowUnknown = false) {
+  const labels = z
+    .array(
+      z.strictObject({ left: key, right: key, same: z.boolean().nullable() }),
+    )
+    .parse(input);
+  const seen = new Set<string>();
+  for (const { left, right, same } of labels) {
+    const id = pairId(left, right);
+    if (left === right || seen.has(id) || (same === null && !allowUnknown))
+      throw Error("invalid comparison");
+    seen.add(id);
+  }
+  return labels;
+}
+
 // A deal key identifies the financing, not one report's opinion on its terms.
 export function diligence(
   rows: ReturnType<typeof disclosures>,
@@ -178,9 +196,7 @@ export function diligence(
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(row);
   }
-  const labels = z
-    .array(z.strictObject({ left: key, right: key, same: z.boolean() }))
-    .parse(comparisons);
+  const labels = pairLabels(comparisons);
   const membership = new Map<string, string>();
   for (const [group, reports] of groups)
     for (const r of reports) membership.set(r.id, group);

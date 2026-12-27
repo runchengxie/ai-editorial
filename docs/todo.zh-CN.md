@@ -6,7 +6,7 @@
 
 [公告索引、讨论和审核](disclosures.zh-CN.md) · [采集政策核查](source-policy.zh-CN.md)
 
-本轮验收限于离线文件。B1 支持引文和位置追问。S1 已实现两种导出和 RSS，待授权实样验证。E2 支持沪深北和 SEC 本地索引，港日需另核许可、编号和时区。E3 已测多标包和融资冲突，待真实配对误差评估。E4 按已标注出处计数。P1 已通过[双语阅读站预览](https://github.com/runchengxie/research-desk-pages/pull/10)，未发布。[Q1 时间和预测核查](https://github.com/runchengxie/quant-alternative-data/pull/71)与 [Q2 交易日对照](https://github.com/runchengxie/global-market-research/pull/143)已通过合成联调，历史覆盖与真实样本外效果待验。
+本轮验收限于离线文件。B1 支持引文和位置追问。S1 已实现两种导出和 RSS，待授权实样验证。E2 支持沪深北和 SEC 本地索引，港日需另核许可、编号和时区。E3 已用六份公开材料完成[第一组真实配对核查](disclosures.zh-CN.md)。E4 按已标注出处计数。P1 已通过[双语阅读站预览](https://github.com/runchengxie/research-desk-pages/pull/10)，未发布。[Q1 时间和预测核查](https://github.com/runchengxie/quant-alternative-data/pull/71)与 [Q2 交易日对照](https://github.com/runchengxie/global-market-research/pull/143)已通过合成联调，[半导体业绩公告](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md)首批 20 次发布有 6 条时间与原件齐全，均晚于发布后的首次开盘。仍需验证产品交付覆盖与样本外效果。
 
 ## 当前能力与分工
 
@@ -23,7 +23,8 @@
 
 ## 第二轮 · 尽调与研究输出
 
-- [ ] **E3 · E1 + E2。** 用一个多标包采购项目和一轮多次报道的融资测试。区分招标、候选、中标、合同、验收及终止。融资币种、金额与轮次逐项复核。再扩展专利申请与授权、招聘及供应链。记录误合并、漏合并与未知项。
+- [x] **E3 · E1 + E2。** 用一个双标包采购项目和一轮多次报道的融资核对配对。12 对中有 10 对可人工判定，规则判定 7 对，误合并和漏合并各 0 对。已知的 5 对关联仅找出 3 对。招标、候选、中标、合同、验收和终止分开记录。真实案例只覆盖中标和合同，其他阶段用模拟资料测试。
+  - [ ] 用未见项目和独立标注检验漏配，再扩展专利申请与授权、招聘和供应链的实样核查。
 - [x] **E4 · E2 + S1。** 将讨论热度、独立来源数量和事实状态分列。给一篇公告添加十份转载，独立证据数应不变。追加澄清只影响澄清后的版本。
 - [x] **P1 · Research Desk Pages，依赖 E1。** 内部先做公司时间线、反证及待核实问题。公开端只读取审核过的投影。测试隐私字段、旧版本、过期输入、双语链接与 RSS。数据失效时保留上一次成功站点。
 - [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。按交易所日历计算最早可用时点，先报告覆盖率、缺失、修订及延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。

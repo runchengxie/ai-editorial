@@ -14,3 +14,7 @@
 仓库目录共 64 个 RSS、20 个 JSON、2 个网页列表，最短间隔 240 分钟，两个全文开关均关闭。这里只核对配置，尚未逐项确认其他端点的政策。启用前重新核查条款、实际主机及跳转路径、联系标识、允许字段、保留期限、删除和下游使用权。遇到拒绝访问、验证挑战、权限不清或撤回即停止。不得换账号或线路绕过拒绝。
 
 HTTP 层限制响应大小和超时，跳转时检查目的地，受保护请求不得跨源。列表 GET 在符合条件的临时错误后最多重试一次。429 或带 Retry-After 的错误会停止重试，本进程暂停初始和最终来源的后续列表请求。等待时间缺失或无效时默认 60 秒。该机制不覆盖已发请求、其他进程、中间跳转、正文和已有视频工具。尚未验证共享限流、持久化冷却或统一 robots 强制检查。复核前保持停用。可运行 npm run test:standalone 复查 listing-fetch 和 http-redirects。
+
+## 手工配对核查的来源
+
+人工核对六份公开材料。[Find a Tender 条款第六节](https://supplierregistration.cabinetoffice.gov.uk/terms-of-use)和 [GOV.UK 条款](https://www.gov.uk/help/terms-conditions)列明复用范围和例外。按[开放政府许可](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)保留署名。只用公告字段和发布事实，排除个人资料、标志、第三方引语及另有权利约定的附件。[GOV.UK robots](https://www.gov.uk/robots.txt) 对部分路径和客户端有限制，Find a Tender 的 robots 未能确认。未启用自动访问。如另行授权接入，先查[官方开放采购数据](https://www.gov.uk/government/publications/open-contracting)和具体端点政策。
