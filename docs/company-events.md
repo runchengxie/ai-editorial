@@ -1,0 +1,49 @@
+# Replay company claims locally
+
+[简体中文](company-events.zh-CN.md) · [Local search](research-search.md) · [Roadmap](todo.md)
+
+Use Node 24.22.2+ after [setup](editorial-setup.md). This private CLI needs only the installed packages. It never fetches sources, calls a model or publishes. Use a dedicated SQLite file outside Git. Keep excerpts, queries and output private.
+
+Save this synthetic batch as `batch.json` in the new directory `$DATA_ROOT/ai-editorial/evaluations/e1-example`.
+
+```json
+{
+  "schema": "company-events.v1",
+  "claims": [{
+    "id": "demo-01", "version": 1, "effective": "2026-02-02T10:00:00Z",
+    "issuer": "ACME", "product": "X", "kind": "sample_shipping",
+    "unit": null, "assertion": "X samples shipped", "event": null,
+    "note": "Customer acceptance unknown",
+    "evidence": [{
+      "fields": ["issuer", "product", "kind", "assertion"],
+      "stance": "support", "medium": "original", "source": "release-01",
+      "location": "p. 2, paragraph 3", "excerpt": "ACME shipped X samples.",
+      "quote": "ACME shipped X samples.",
+      "published": "2026-02-01T12:00:00+08:00",
+      "publication_precision": "timestamp", "first_seen": "2026-02-02T09:00:00Z"
+    }]
+  }]
+}
+```
+
+Run from the repository root. The first two commands insert one row then report one duplicate. The cutoff precedes the version by one second and returns zero. The remaining queries each return one row.
+
+```sh
+dir="$DATA_ROOT/ai-editorial/evaluations/e1-example"
+script=packages/editorial-workbench/scripts/company-events.ts
+node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
+node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
+node "$script" --store "$dir/events.sqlite" --as-of 2026-02-02T09:59:59Z
+node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping --query samples
+node "$script" --store "$dir/events.sqlite" --id demo-01 --history
+```
+
+## Review and corrections
+
+- Import one UTF-8 JSON file (≤2 MiB, 1–1,000 snapshots). Assign each claim a persistent ID. Use separate IDs for production statements, sample shipments and production-system deliveries. IDs, issuers and kinds start with an ASCII letter or digit and allow letters, digits and `._:-` up to 128 characters. Matching by name or counting independent sources is outside E1.
+- To correct a claim, copy the full row, keep its ID, increment `version` by one and record the reason in `note`. Set `effective` to the documented availability of this version. Never backdate edited text. Known effective times cannot decrease and known availability must advance. Reordering evidence or field lists and repeating identical evidence are harmless. A changed row at the same ID and version, a gap or invalid evidence rolls back the batch.
+- Each populated field listed in the example plus non-null `unit` and `event` needs support. For conflicting evidence append a second object in the new version with `stance: "refute"` and the affected fields. Keep the supporting evidence. Inspect `disputed_fields` alongside both excerpts. Citation counts do not establish truth.
+- Supply a stable source label or public URL, precise location, preserved excerpt and a verbatim substring. Use `summary` for a manual account and `original` for direct text. Archive complete source versions separately. Optional `source_sha256` is the supplied lowercase file digest (64 hex characters). The tool computes SHA-256 of the excerpt and normalized version. It checks substring presence only. Review the original document and field interpretation yourself.
+- Use inclusive date bounds such as `{"start":"2026-01-01","end":"2026-03-31","precision":"quarter"}` for a known event (day/month/quarter/year/range). Leave unknown bounds null by setting `event: null`. Disclosure time does not date a shipment.
+- Use ISO timestamps with UTC or explicit offset and at most millisecond precision. Label publication as `timestamp`, `sec_acceptance`, `date_end_proxy` (an explicitly supplied end-of-day estimate) or `unknown` for null. A proxy is unsuitable for trading timestamps. A version becomes visible at the latest of effective time, all publication times and first observations. Any null among those times excludes the entire version from historical replay. An unknown event date still allows replay of dated statements.
+- Queries are read-only. Without a cutoff the latest version is readable even with missing times. With a cutoff, select the latest eligible version per ID before filtering. Add `--history` for all eligible versions. Combine exact ID, issuer and kind filters with normalized substring search across issuer, product, kind, unit, assertion, notes and excerpts. Results use `company-events.result.v1`. The tool scans snapshots in memory for small local reviews.

@@ -1,0 +1,49 @@
+# 本地复查企业事件
+
+[English](company-events.md) · [本地检索](research-search.zh-CN.md) · [开发计划](todo.zh-CN.md)
+
+按[运行说明](editorial-setup.zh-CN.md)安装依赖，使用 Node 24.22.2 或更高版本。命令只读本地资料，不联网采集、调用模型或发布。请在仓库外使用专用 SQLite 文件，妥善保管摘录、查询和结果。
+
+新建目录 `$DATA_ROOT/ai-editorial/evaluations/e1-example`，将下面的模拟批次保存为其中的 `batch.json`。
+
+```json
+{
+  "schema": "company-events.v1",
+  "claims": [{
+    "id": "demo-01", "version": 1, "effective": "2026-02-02T10:00:00Z",
+    "issuer": "ACME", "product": "X", "kind": "sample_shipping",
+    "unit": null, "assertion": "X samples shipped", "event": null,
+    "note": "Customer acceptance unknown",
+    "evidence": [{
+      "fields": ["issuer", "product", "kind", "assertion"],
+      "stance": "support", "medium": "original", "source": "release-01",
+      "location": "p. 2, paragraph 3", "excerpt": "ACME shipped X samples.",
+      "quote": "ACME shipped X samples.",
+      "published": "2026-02-01T12:00:00+08:00",
+      "publication_precision": "timestamp", "first_seen": "2026-02-02T09:00:00Z"
+    }]
+  }]
+}
+```
+
+在仓库根目录运行。第一次导入新增一条，第二次报告一条重复。截止时间比版本生效早一秒，返回零条。后两次查询各返回一条。
+
+```sh
+dir="$DATA_ROOT/ai-editorial/evaluations/e1-example"
+script=packages/editorial-workbench/scripts/company-events.ts
+node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
+node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
+node "$script" --store "$dir/events.sqlite" --as-of 2026-02-02T09:59:59Z
+node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping --query samples
+node "$script" --store "$dir/events.sqlite" --id demo-01 --history
+```
+
+## 核对和更正
+
+- 每次导入一份 UTF-8 JSON 文件（最多 2 MiB，含 1 至 1,000 条完整版本）。人工为每条主张指定稳定编号。投产表态、送样、量产系统交付分别编号。编号、主体代码和类型以 ASCII 字母或数字开头，允许字母、数字和 `._:-`，最多 128 字符。E1 暂不按名称匹配公司或统计独立来源。
+- 更正时复制整条记录，沿用编号，`version` 从 1 起逐次加一，在 `note` 写明原因。按已有记录填写该版的生效时间 `effective`，不能把今天修改的文本倒填到过去。已知生效时间不得倒退，已知可用时间必须递增。证据排序、字段列表排序和重复的相同证据不影响去重。同编号同版本内容不同、跳号或证据无效都会回滚整批导入。
+- 示例列出的四个字段和非空的 `unit`、`event` 均须有支持依据。遇到反证，在新版保留支持证据，追加 `stance: "refute"` 的证据并列出涉及的字段。对照 `disputed_fields` 逐条核实双方摘录。引用次数不能证明事实成立。
+- 填写稳定来源标签或公开网址、具体位置、留存摘录和逐字引文。手工摘要标为 `summary`，直接引文标为 `original`。另行保存每版完整原件。可用 `source_sha256` 提供原件摘要（64 位小写十六进制）。工具计算摘录和规范化版本的 SHA-256，只检查引文是否出现在摘录中。原件和字段解释仍需人工核对。
+- 事件区间含首尾日期，例如 `{"start":"2026-01-01","end":"2026-03-31","precision":"quarter"}`，精度可选 day、month、quarter、year、range。边界不明时填 `event: null`。披露日不能代替交付日。
+- 时间用 UTC 或带偏移的 ISO 时间戳，最多精确到毫秒。发布精度可选 `timestamp`、`sec_acceptance`、`date_end_proxy`（显式填入的日末估计值），发布时间为空时用 `unknown`。日末估计值不能用于交易时点。版本生效、全部证据的发布和首次记录时间取最晚值，任一为空则整版不进入历史回放。事件日期未知时，仍可复查有完整可用时间的表态。
+- 查询只读。不设截止时间时可以查看缺时间的最新版。设置截止时间后，先按编号选出截至当时可用的最新版，再筛选。加 `--history` 查看所有符合条件的版本。可精确筛选编号、主体和类型，或对主体、产品、类型、单位、说法、备注和摘录做规范化子串检索。结果格式为 `company-events.result.v1`。当前工具在内存中扫描版本，适合小规模本地复核。

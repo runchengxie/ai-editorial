@@ -86,7 +86,7 @@ export function researchSearch(files: Snapshot[], filter: Filter) {
   };
 }
 
-async function readSnapshot(path: string) {
+export async function readSnapshot(path: string) {
   const file = await open(path, "r");
   try {
     const stat = await file.stat();

@@ -12,10 +12,10 @@ Does a production announcement prove that a specific model shipped? Start with a
 
 ## First release · Verifiable company events
 
-- [ ] **E1 · Research Desk, first.** Assign stable claim IDs. Attach issuer, product, unit, assertion, source location, version digest and supporting or conflicting evidence to fields. Separate event interval, publication, observation, version availability and precision. Append corrections and replay earlier versions. Exclude missing times from historical samples. The five sources below must retain distinct production, sample and production-system claims.
+- [x] **E1 · Research Desk.** [The local event ledger](company-events.md) supports stable IDs, field evidence and counterevidence, time precision, deduplication and append-only corrections. The five summaries retain two production statements, one sample shipment, one production-system shipment and one server shipment. Versions missing availability times remain read-only reference material outside historical samples.
 - [ ] **B1 · Bilibili Research, independent.** Exchange optional files with subtitles, speech and frame text. Preserve video ID, part, timecode and sampling limits. Import twice without doubling counts. Test standalone questions, clip links and missing evidence. Require no platform session or specific model in the engine.
 - [ ] **S1 · Independent social adapters.** Test two authorized social exports and one public RSS feed. Keep URLs, source zones, observation times, revisions and repost lineage. Cover midnight, edits, deletions, missing dates and outages. A catalog entry does not count as an integration.
-- [ ] **E2 · Research Desk after E1.** Index mainland exchange notices and US SEC filings before Hong Kong and Japan. Track ticker validity, aliases and subsidiaries. Test namesakes, renames, amendments and missing bodies. Index reads trigger no downloads or inference.
+- [ ] **E2 · Research Desk next priority after E1.** Index mainland exchange notices and US SEC filings before Hong Kong and Japan. Track ticker validity, aliases and subsidiaries. Test namesakes, renames, amendments and missing bodies. Index reads trigger no downloads or inference.
 
 ## Second release · Diligence and research
 
