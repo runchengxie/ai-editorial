@@ -1,10 +1,18 @@
 import "./setup.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import Fastify from "fastify";
+import { config } from "@aihot/backend/config";
 import { closeDb, sql } from "@aihot/backend/db";
 import { importSelectBenchRun, selectBenchRun } from "@aihot/backend/admin/selectbench";
+import { registerAdmin } from "../apps/api/src/routes/admin.ts";
 
-after(async () => { await closeDb(); });
+const app = Fastify({ logger: false });
+const previous = { devAdmin: config.devAdmin, environmentName: config.environmentName };
+config.devAdmin = { displayName: "SelectBench consistency test" };
+config.environmentName = "development";
+registerAdmin(app);
+after(async () => { Object.assign(config, previous); await app.close(); await closeDb(); });
 
 const item = { caseId: "shared-case", title: "A report", gold: "select", decision: "select" };
 const counts = async () => (await sql`SELECT (SELECT count(*)::int FROM selectbench_runs) AS runs,
@@ -14,15 +22,18 @@ test("conflicting gold for a shared case is rejected before any report writes", 
   for (const gold of ["reject", "either"]) {
     await t.test(gold, async () => {
       const before = await counts();
+      const report = { models: {
+        first: { summary: { n: 1 }, cases: [item] },
+        second: { summary: { n: 1 }, cases: [{ ...item, gold, decision: "reject" }] },
+      } };
       await assert.rejects(
-        importSelectBenchRun({
-          models: {
-            first: { summary: { n: 1 }, cases: [item] },
-            second: { summary: { n: 1 }, cases: [{ ...item, gold, decision: "reject" }] },
-          },
-        }, "Conflicting gold", "test"),
+        importSelectBenchRun(report, "Conflicting gold", "test"),
         (error: unknown) => (error as { statusCode?: number }).statusCode === 400 && /second.*shared-case.*conflicting gold/.test((error as Error).message),
       );
+      const response = await app.inject({ method: "POST", url: "/api/admin/selectbench/import",
+        headers: { "x-csrf-token": "dev" }, payload: { label: "Conflicting gold", report } });
+      assert.equal(response.statusCode, 400, response.body);
+      assert.match(response.json().detail, /second.*shared-case.*conflicting gold/);
       assert.deepEqual(await counts(), before);
     });
   }
@@ -43,6 +54,9 @@ test("every invalid report is rejected before any report writes", async (t) => {
         importSelectBenchRun(report, name, "test"),
         (error: unknown) => (error as { statusCode?: number }).statusCode === 400,
       );
+      const response = await app.inject({ method: "POST", url: "/api/admin/selectbench/import",
+        headers: { "x-csrf-token": "dev" }, payload: { label: name, report } });
+      assert.equal(response.statusCode, 400, response.body);
       assert.deepEqual(await counts(), before);
     });
   }

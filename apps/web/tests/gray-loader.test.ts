@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { adminPageAccess, adminPageGet, grayGet } from "../app/lib/admin.server.ts";
+import { adminGet, adminPageAccess, adminPageGet, grayGet } from "../app/lib/admin.server.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -31,6 +31,7 @@ test("module admin loaders fail closed to 404 on 401 and load successfully when 
   assert.deepEqual(await adminPageAccess(request), { name: "Admin" });
   assert.deepEqual(await adminPageGet(request, "/api/admin/ops/expiry"), { ok: true });
   globalThis.fetch = async () => Response.json({}, { status: 401 });
+  await assert.rejects(adminGet(request, "/api/admin/example"), (error: unknown) => error instanceof Response && error.status === 302 && error.headers.get("location")!.startsWith("/api/auth/login?"));
   await assert.rejects(adminPageAccess(request), notFound);
   await assert.rejects(adminPageGet(request, "/api/admin/ops/expiry"), notFound);
 });
