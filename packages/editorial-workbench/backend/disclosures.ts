@@ -231,9 +231,9 @@ export function diligence(
 
 const post = z.object({
   platform: key,
-  source: key,
+  source: z.string().min(1).max(4000),
   version: z.int().positive(),
-  origin: key.nullable(),
+  origin: z.string().min(1).max(4000).nullable(),
   published: stamp.nullable(),
   first_seen: stamp,
   deleted: z.boolean(),
@@ -262,28 +262,35 @@ export function attention(input: unknown, sources: string[], asOf: string) {
       throw Error("conflict");
     if (!old || old.version < p.version) latest.set(p.source, p);
   }
-  const roots = new Set<string>();
-  const linked = (p: z.infer<typeof post>) => {
-    const visited = new Set<string>();
-    let cursor: typeof p | undefined = p;
-    while (cursor && !visited.has(cursor.source)) {
-      if (cursor.origin === null) {
-        if (!sources.includes(cursor.source)) return false;
-        roots.add(cursor.source);
-        return true;
+  // An archived E1 citation exists even if the social export omits the
+  // original. Resolve attribution once per node. Cycles have no known root.
+  const resolved = new Map<string, string | null>();
+  function root(source: string) {
+    let at = source;
+    const path = new Set<string>();
+    while (!resolved.has(at)) {
+      if (path.has(at)) {
+        resolved.set(at, null);
+        break;
       }
-      if (!latest.has(cursor.origin) && sources.includes(cursor.origin)) {
-        roots.add(cursor.origin);
-        return true;
+      path.add(at);
+      const origin = latest.get(at)?.origin;
+      if (!origin) {
+        resolved.set(at, at);
+        break;
       }
-      visited.add(cursor.source);
-      cursor = cursor.origin ? latest.get(cursor.origin) : undefined;
+      at = origin;
     }
-    return false;
-  };
-  const posts = [...latest.values()].filter(
-    (p) => !p.deleted && p.published && linked(p),
-  );
+    const result = resolved.get(at)!;
+    for (const node of path) resolved.set(node, result);
+    return result;
+  }
+  const roots = new Set(sources.map(root).filter((r) => r !== null));
+  const posts = [...latest.values()].filter((p) => {
+    if (p.deleted || !p.published) return false;
+    const origin = root(p.source);
+    return origin !== null && roots.has(origin);
+  });
   return {
     independent_sources: roots.size,
     mentions: posts.length,

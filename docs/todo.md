@@ -6,7 +6,7 @@ Does a production announcement prove that a specific model shipped? Start with a
 
 [Filings, discussion and review](disclosures.md) · [Collection policy](source-policy.md)
 
-Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles two export formats and RSS pending authorized real samples. E2 indexes local mainland and SEC filings. Hong Kong and Japan require separate rights, identifier and timezone review. E3 tests lots and financing conflicts pending real match error measurement. E4 counts attributed roots. P1 provides a timeline and review projection with separate reader acceptance. Q1 and Q2 historical coverage and out-of-sample results remain unverified.
+Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles two export formats and RSS pending authorized real samples. E2 indexes local mainland and SEC filings. Hong Kong and Japan require separate rights, identifier and timezone review. E3 tests lots and financing conflicts pending real match error measurement. E4 counts attributed roots. P1 passed a [bilingual reader preview](https://github.com/runchengxie/research-desk-pages/pull/10) without publication. [Q1 timing and forecast audit](https://github.com/runchengxie/quant-alternative-data/pull/71) and [Q2 session controls](https://github.com/runchengxie/global-market-research/pull/143) passed synthetic integration. Historical coverage and real out-of-sample results remain open.
 
 ## Current scope
 
@@ -19,13 +19,13 @@ Acceptance is offline. B1 supports phrase and position follow-ups. S1 handles tw
 - [x] **E1 · Research Desk.** [The local event ledger](company-events.md) supports stable IDs, field evidence and counterevidence, time precision, deduplication and append-only corrections. The five summaries retain two production statements, one sample shipment, one production-system shipment and one server shipment. Versions missing availability times remain read-only reference material outside historical samples.
 - [x] **B1 · Bilibili Research, independent.** Exchange optional files with subtitles, speech and frame text. Preserve video ID, part, timecode and sampling limits. Import twice without doubling counts. Test standalone questions, clip links and missing evidence. Require no platform session or specific model in the engine.
 - [ ] **S1 · Independent social adapters.** Test two authorized social exports and one public RSS feed. Keep URLs, source zones, observation times, revisions and repost lineage. Cover midnight, edits, deletions, missing dates and outages. A catalog entry does not count as an integration.
-- [x] **E2 · Research Desk next priority after E1.** Index mainland exchange notices and US SEC filings before Hong Kong and Japan. Track ticker validity, aliases and subsidiaries. Test namesakes, renames, amendments and missing bodies. Index reads trigger no downloads or inference.
+- [x] **E2 · Research Desk after E1.** Index mainland exchange notices and US SEC filings before Hong Kong and Japan. Track ticker validity, aliases and subsidiaries. Test namesakes, renames, amendments and missing bodies. Index reads trigger no downloads or inference.
 
 ## Second release · Diligence and research
 
 - [ ] **E3 · E1 + E2.** Review one multi-lot tender and one multiply reported funding round. Separate bids, candidates, awards, contracts, acceptance and cancellations. Verify currency, amount and round. Extend to patent applications, grants, hiring and supply chains. Count false merges, splits and unresolved cases.
 - [x] **E4 · E2 + S1.** Separate attention, independent sources and claim status. Ten copies of a disclosure must add no independent evidence. A correction only affects later versions.
-- [ ] **P1 · Research Desk Pages after E1.** Build internal timelines, counterevidence and open questions first. Publish only reviewed projections. Test private fields, old versions, stale inputs, bilingual links and RSS. Keep the last successful deployment on failure.
+- [x] **P1 · Research Desk Pages after E1.** Build internal timelines, counterevidence and open questions first. Publish only reviewed projections. Test private fields, old versions, stale inputs, bilingual links and RSS. Keep the last successful deployment on failure.
 - [ ] **Q1 · Alternative data after E3/E4.** Coordinate with [R3](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.md). Derive availability with exchange calendars. Report coverage, gaps, revisions and delay before testing out-of-sample incremental value. Start with one sector, target ten market-wide years and assess fifteen. Never invent missing vintages.
 - [ ] **Q2 · Global market research and backtesting after Q1.** Keep macro first releases, overseas markets and cross-asset prices upstream. Align by release time. Pass timestamped research orders to the engine. Check holidays, suspensions, costs and a one-day delay control.
 

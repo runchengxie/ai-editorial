@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { appendClaims, queryClaims } from "../backend/company-events.ts";
-import { disclosures, diligence } from "../backend/disclosures.ts";
+import { attention, disclosures, diligence } from "../backend/disclosures.ts";
 import { timeline, projection } from "../backend/company-review.ts";
 
 const seen = "2026-01-02T00:00:00.000Z",
@@ -271,4 +271,39 @@ test("pair audit reports errors separately from unresolved records", () => {
     unknown_pairs: 1,
     checked: 2,
   });
+});
+
+test("evidence counts survive absent social originals, chains and deletions", () => {
+  const copies = Array.from({ length: 10 }, (_, i) => ({
+    ...post,
+    source: "copy" + i,
+    origin: i ? "copy" + (i - 1) : filing.url,
+  }));
+  const initial = attention({ ...social, records: [] }, [filing.url], seen);
+  assert.equal(initial.independent_sources, 1);
+  assert.equal(initial.mentions, 0);
+  const many = attention({ ...social, records: copies }, [filing.url], seen);
+  assert.equal(many.independent_sources, initial.independent_sources);
+  assert.equal(many.mentions, 10);
+  const removed = {
+    ...post,
+    deleted: true,
+    version: 2,
+    first_seen: later,
+    published: null,
+  };
+  const history = { ...social, records: [post, ...copies, removed] };
+  const evidence = [filing.url, "copy9", "other"];
+  assert.equal(attention(history, evidence, seen).independent_sources, 2);
+  assert.equal(attention(history, evidence, later).independent_sources, 2);
+  assert.equal(attention(history, evidence, later).mentions, 10);
+  const cycle = [
+    { ...post, source: "a", origin: "b" },
+    { ...post, source: "b", origin: "a" },
+  ];
+  assert.equal(
+    attention({ ...social, records: cycle }, ["a", "b"], seen)
+      .independent_sources,
+    0,
+  );
 });
