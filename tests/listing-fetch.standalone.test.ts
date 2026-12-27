@@ -91,3 +91,15 @@ test("upstream 500 is retried once, but ordinary missing URLs and access/rate re
     assert.equal(hits, 1, host + path);
   }
 });
+
+test("a Retry-After on a transient status stops the retry and holds other listings on that origin", async () => {
+  const site = "https://backoff.invalid";
+  mockAgent.get(site).intercept({path: "/feed"}).reply(503, "later", { headers: { "retry-after": "120" } });
+  mockAgent.get(site).intercept({path: "/feed"}).reply(200, "too early");
+  assert.equal((await fetchListing(site + "/feed")).status, 503);
+  await assert.rejects(fetchListing(site + "/other"), /cooldown/);
+  const rate = "https://limited.invalid";
+  mockAgent.get(rate).intercept({path: "/feed"}).reply(429, "slow");
+  assert.equal((await fetchListing(rate + "/feed")).status, 429);
+  await assert.rejects(fetchListing(rate + "/feed"), /cooldown/);
+});
