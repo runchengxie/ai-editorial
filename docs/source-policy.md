@@ -12,10 +12,41 @@ Keep automation paused. New filing, discussion and video review commands use loc
 | [OpenAI News RSS](https://openai.com/news/rss.xml) | The [robots file](https://openai.com/robots.txt) did not disallow the checked feed. No blanket archive or republication license was verified. Test saved RSS headers and titles locally. |
 | [Research Desk RSS](https://runchengxie.com/research-desk-pages/feed.xml) | The generic rule in the [site's robots file](https://runchengxie.com/robots.txt) allowed this path. Manually saved one copy of the project's existing public feed for local tests. No item link was followed. This check covers the feed only. |
 | US issuer newsrooms | [Five-host policy review](https://github.com/runchengxie/quant-alternative-data/blob/1933cc0a0a70a167a850b42b98b02294a2d736f2/docs/event-study.md) found several restrictions on automated access or reuse. Only previously saved releases were checked. Verify each site's conditions and archival rights before any new access. |
+| GitHub releases | [REST guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api) recommends serial requests. Respect [quota and secondary limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [API terms, section H](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). The quota tests use a local mock. |
+| BestBlogs | The [project](https://github.com/ginobefun/BestBlogs) lists RSS subscriptions. [Terms effective 24 March 2026, sections 5–6](https://www.bestblogs.dev/en/terms) restrict automated access to the public API with a valid key and limit redistribution. We could not confirm a separate permission for the five WeChat bridge feeds. Keep automatic reads paused and confirm their scope with the provider first. |
+| Turing feeds | [Seven feeds hosted on GitHub](https://github.com/alan-turing-institute/ai-rss-feeds) depend on a third-party generator. Check rights for the feed and each original source separately. |
 
-The repository catalog contains 64 RSS, 20 JSON and two HTML configurations, minimum interval 240 minutes, with both full-text flags off. These are configuration observations only. The remaining endpoints have no blanket policy clearance. Before enabling any source, recheck terms, actual host and redirect paths, contact identification, permitted fields, retention, deletion and downstream rights. Stop on access refusal, challenge, unclear permission or withdrawal. Do not change accounts or routes to bypass a refusal.
+## Inspect the catalog offline
 
-Guarded HTTP bounds response size and timeout and checks destinations on redirects. Protected requests stay on the original origin. Listing GETs retry eligible transient errors once. A 429 or error with Retry-After stops the retry and pauses subsequent listing calls on the initial and final origins in this process. A missing or unusable delay falls back to 60 seconds. Already running requests, other workers, intermediate redirects, detail pages and existing video helpers are outside that gate. No shared rate limiter, persisted cooldown or universal robots enforcement was verified. Keep them disabled pending review. Reproduce offline with npm run test:standalone (listing-fetch and http-redirects).
+The [catalog](../configs/industry/sources.json) lists 86 sources across 55 hosts. It marks 81 active on 52 hosts, including 61 RSS feeds, 18 JSON lists and two HTML pages. All use HTTPS. The shortest interval is 240 minutes and both full-text publication flags are off. Four RSS configurations can add up to 24 [date checks](../packages/editorial-magazine/backend/evidence.ts) per magazine run. Separate body reads, retries and redirects can add more requests. An active catalog entry cannot establish runtime state or permission.
+
+Run the following from the repository root with Node 24. It reads only the local catalog and prints aggregate counts.
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+const { sources } = JSON.parse(readFileSync("configs/industry/sources.json", "utf8"));
+const active = sources.filter(s => s.enabled !== false);
+const groups = Object.groupBy(active, s => new URL(s.config.feedUrl ?? s.config.url).hostname);
+const shared = Object.entries(groups).filter(([, rows]) => rows.length > 1);
+const details = active.filter(s => s.config.detail?.publishedAtAuthoritative);
+const limit = details.reduce((a, s) => a + Math.min(8, Math.max(1, Math.trunc(Number(s.config.detail.maxFetches) || 8))), 0);
+console.log({ total: sources.length, active: active.length, hosts: Object.keys(groups).length,
+  fullText: sources.filter(s => s.site_fulltext || s.syndicate_fulltext).length,
+  dateChecks: details.length, dateCheckLimit: limit });
+for (const [host, rows] of shared) console.log(host, rows.length);
+JS
+```
+
+The current [technical filter](../packages/editorial-magazine/backend/selection.ts) would admit all 81 active entries, including the five bridge feeds. There is no automatic rights check. Before enabling any source, recheck terms, actual host and redirect paths, contact identification, permitted fields, retention, deletion and downstream rights. Stop on access refusal, challenge, unclear permission or withdrawal. Do not change accounts or routes to bypass a refusal.
+
+## What the request controls cover
+
+Guarded HTTP bounds response size and time and checks each redirect destination. Protected requests stay on the original origin. Listing GETs retry eligible transient errors once. A 429 or error with Retry-After stops the retry and pauses later listings on the initial and final origins in that process. The default pause is 60 seconds if the delay is unusable.
+
+The 18 active release feeds share `https://api.github.com`. Direct listing requests to that origin run one at a time within a process. Queue time counts against the caller's deadline. A 403 or 429 ends the request. A response with `x-ratelimit-remaining: 0` holds later requests even when the current result is usable. With both Retry-After and a valid exhausted-quota reset, the later time wins. Repeated GitHub refusals without a usable wait increase the fallback from 1 to 2, 4, 8 and then 16 minutes. A successful response clears the refusal count. The fallback is a local precaution. It does not authorize retrying a denied request.
+
+Other processes, intermediate redirects, detail pages and existing video helpers are outside this queue. Cooldowns do not survive a restart. Shared quotas and universal robots enforcement remain unverified. After the web build, run `npm run test:standalone` to check github-listing, listing-fetch and http-redirects with fixtures.
 
 ## Evidence for the manual pairing check
 

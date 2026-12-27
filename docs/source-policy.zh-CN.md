@@ -12,10 +12,41 @@
 | [OpenAI News RSS](https://openai.com/news/rss.xml) | [robots 文件](https://openai.com/robots.txt)未禁止被查订阅路径。未确认批量存档或再发布许可。使用本地保存的 RSS 元数据与标题测试。 |
 | [Research Desk RSS](https://runchengxie.com/research-desk-pages/feed.xml) | [本站 robots 文件](https://runchengxie.com/robots.txt)的通用规则允许该路径。手工保存了一份项目已公开的订阅文件用于本地测试。未访问条目链接。本次仅核对该订阅文件。 |
 | 美国公司新闻站点 | [五个主机的政策核查](https://github.com/runchengxie/quant-alternative-data/blob/1933cc0a0a70a167a850b42b98b02294a2d736f2/docs/event-study.zh-CN.md)发现多种自动访问或复用限制。业绩发布只核对已有存档。新增访问前需逐站核对条款和归档许可。 |
+| GitHub 版本列表 | [GitHub 文档](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)建议串行请求。遵守[配额及二级限流](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)和[服务条款 H 节](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)。限额测试只用本地模拟响应。 |
+| BestBlogs | [项目页面](https://github.com/ginobefun/BestBlogs)列出 RSS 订阅。[2026 年 3 月 24 日生效的条款第 5、6 节](https://www.bestblogs.dev/en/terms)将自动访问限于持有效密钥的公开 API，并限制再分发。尚未确认 5 个公众号桥接源有单独许可。保持自动读取暂停，先向提供方确认适用范围。 |
+| Turing 订阅源 | [托管在 GitHub 的 7 个订阅源](https://github.com/alan-turing-institute/ai-rss-feeds)依赖第三方生成。订阅文件和各原始来源的使用权需分别核对。 |
 
-仓库目录共 64 个 RSS、20 个 JSON、2 个网页列表，最短间隔 240 分钟，两个全文开关均关闭。这里只核对配置，尚未逐项确认其他端点的政策。启用前重新核查条款、实际主机及跳转路径、联系标识、允许字段、保留期限、删除和下游使用权。遇到拒绝访问、验证挑战、权限不清或撤回即停止。不得换账号或线路绕过拒绝。
+## 离线核对目录
 
-HTTP 层限制响应大小和超时，跳转时检查目的地，受保护请求不得跨源。列表 GET 在符合条件的临时错误后最多重试一次。429 或带 Retry-After 的错误会停止重试，本进程暂停初始和最终来源的后续列表请求。等待时间缺失或无效时默认 60 秒。该机制不覆盖已发请求、其他进程、中间跳转、正文和已有视频工具。尚未验证共享限流、持久化冷却或统一 robots 强制检查。复核前保持停用。可运行 npm run test:standalone 复查 listing-fetch 和 http-redirects。
+[目录](../configs/industry/sources.json)共有 86 个信源，涉及 55 个主机。其中 81 个标为启用，分布在 52 个主机，包括 61 个 RSS、18 个 JSON 和 2 个网页列表。地址均使用 HTTPS，最短间隔 240 分钟，两个全文发布开关均关闭。按 4 个 RSS 的配置，杂志任务每轮最多另查 24 个链接来[核对原始日期](../packages/editorial-magazine/backend/evidence.ts)。正文读取、重试和跳转还会增加请求。目录标记不能证明运行状态或访问许可。
+
+在仓库根目录用 Node 24 运行以下命令。它只读本地目录，输出汇总计数。
+
+```sh
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+const { sources } = JSON.parse(readFileSync("configs/industry/sources.json", "utf8"));
+const active = sources.filter(s => s.enabled !== false);
+const groups = Object.groupBy(active, s => new URL(s.config.feedUrl ?? s.config.url).hostname);
+const shared = Object.entries(groups).filter(([, rows]) => rows.length > 1);
+const details = active.filter(s => s.config.detail?.publishedAtAuthoritative);
+const limit = details.reduce((a, s) => a + Math.min(8, Math.max(1, Math.trunc(Number(s.config.detail.maxFetches) || 8))), 0);
+console.log({ total: sources.length, active: active.length, hosts: Object.keys(groups).length,
+  fullText: sources.filter(s => s.site_fulltext || s.syndicate_fulltext).length,
+  dateChecks: details.length, dateCheckLimit: limit });
+for (const [host, rows] of shared) console.log(host, rows.length);
+JS
+```
+
+当前[技术筛选](../packages/editorial-magazine/backend/selection.ts)允许全部 81 个启用项通过，包括 5 个桥接源。程序无法自动判断授权。启用前重新核查条款、实际主机及跳转路径、联系标识、允许字段、保留期限、删除和下游使用权。遇到拒绝访问、验证挑战、权限不清或撤回即停止。不得换账号或线路绕过拒绝。
+
+## 请求限制的覆盖范围
+
+HTTP 层限制响应大小和超时，跳转时检查目的地，受保护请求不得跨源。列表 GET 在符合条件的临时错误后最多重试一次。429 或带 Retry-After 的错误会停止重试，本进程暂停初始和最终来源的后续列表请求。等待时间无效时默认 60 秒。
+
+18 个启用的版本源共用 `https://api.github.com`。直接请求这个来源的列表在进程内逐个执行，排队计入原超时预算。403 或 429 会结束本次请求。响应带有 `x-ratelimit-remaining: 0` 时，本次成功结果仍可用，后续请求暂停。若同时有 Retry-After 和有效的配额重置时间，按更晚的时间恢复。GitHub 连续拒绝且没有有效等待时间时，默认间隔由 1 分钟增至 2、4、8 分钟，最长 16 分钟。成功响应清零拒绝次数。这是本地预防措施，等待结束不代表获准重试被拒绝的请求。
+
+队列不覆盖其他进程、中间跳转、正文和已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。先构建 Web，再用 `npm run test:standalone` 通过本地样例复查 github-listing、listing-fetch 和 http-redirects。
 
 ## 手工配对核查的来源
 

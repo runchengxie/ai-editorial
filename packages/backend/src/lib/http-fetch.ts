@@ -247,8 +247,8 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
   }
 }
 
-/** DNS lookup cannot be cancelled, but a timed-out lookup must never continue into a fetch. */
-async function withinDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/** Bound the wait for DNS or a queue slot. Callers send only after a successful wait. */
+export async function withinDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   let subscription: ReturnType<typeof addAbortListener> | undefined;
   try {
