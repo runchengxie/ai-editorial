@@ -27,6 +27,12 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 
 For offline matching evaluation only, add `--pairs labels.json` to the first command with human judgments such as `[{"left":"notice-1","right":"notice-2","same":false}]`. The audit counts false merges, missed merges and unresolved pairs separately. Never use evaluation labels as historical features.
 
+### Check an RSS snapshot against the cutoff
+
+Use the original item link as the comparison URL. On 27 December 2026, the four entries in one manually saved [reader feed](https://runchengxie.com/research-desk-pages/feed.xml) still linked to the earlier site address. S1 preserved their links, titles, dates and first observation. Repeating the snapshot added zero versions. E4 found no mentions one millisecond before observation and one per exact link at observation. Substituting the new site address matched none. Verify any redirects and attribution separately before declaring a shared source.
+
+A change of offset alone does not create a version when the instant, platform, source, content and attribution agree. Use timestamps with a zone and at most three fractional digits. Undated or zone-less items stay out of history. An issue date cannot establish the publication time of a linked announcement.
+
 ## Check report pairs without preassigning deals
 
 Use this offline check for authorized notices and news outside the exchange index. Save this synthetic example as reports.json and `[{"left":"a","right":"b","same":true}]` as pairs.json outside Git. The first command proposes one match. The second scores it. Neither persists a link.
@@ -59,5 +65,11 @@ The two Bradford notices describe a [two-lot award](https://www.find-tender.serv
 | Funding (6) | 0 | 3 | 1 | 2 | 0 / 0 |
 
 The rule decided 7 of 10 labelled pairs. It found three of five known links. Two links and one non-link still need review. Merging everything within the same issuer and type would have combined five unrelated pairs. One reviewer assigned labels using the [procurement process identifier](https://standard.open-contracting.org/latest/en/schema/identifiers/), lot descriptions and references to earlier announcements. The reviewer saw the sources before setting the rule. This is a small exploratory check. Test unseen projects and independent labels before estimating error rates.
+
+### Same buyer and lot numbers in different projects
+
+After fixing the rule at [8f60558](https://github.com/runchengxie/research-desk/commit/8f60558d5dfe14b0747d01c12eb6c263508fdf5a), we tested two more notices. Cumberland Council used lots 1 and 2 in both the [27 November 2025 charging tender](https://www.find-tender.service.gov.uk/Notice/077709-2025/PDF#page=1) and the [30 December 2025 play equipment contracts](https://www.find-tender.service.gov.uk/Notice/086433-2025/PDF#page=1). The tender is an older version. Its reference is on page 5. The contract notice gives its reference on page 1. The procurement process identifiers and subject matter confirm separate projects.
+
+All four cross-document pairs stayed separate, including both pairs sharing a lot number. Supplying the reference judgments left the decisions unchanged. These four negative cases test false merges only. They add no information about missed links. The same reviewer prepared the labels. Keep these results separate from the first sample.
 
 Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).

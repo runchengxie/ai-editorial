@@ -27,6 +27,12 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 
 离线评估匹配时，第一条命令可加 `--pairs labels.json`，传入人工判定，例如 `[{"left":"notice-1","right":"notice-2","same":false}]`。audit 分别统计误合并、漏合并和无法确认的配对。不得将评估标签用于历史特征。
 
+### 用 RSS 快照核对截止时间
+
+按条目原链接比对。2026 年 12 月 27 日手工保存的[阅读站 RSS](https://runchengxie.com/research-desk-pages/feed.xml) 里，4 个链接仍指向旧站。S1 保留了链接、标题、条目日期和首次观察时间。重复导入新增零版。E4 在首次观察前 1 毫秒查到零次提及，观察时刻按原链接各查到一次。换成新站地址，4 个都无法匹配。认定同源前还需核对跳转和转载关系。
+
+平台、网址、内容和出处相同，发布时间只改变时区写法时不增加版本。时间须带时区，小数部分最多三位。缺日期或时区的条目不计入历史。简报日期不能代替引用公告的发布时间。
+
 ## 不预填融资编号的配对核查
 
 有权使用的采购公告和新闻可以单独复核。把模拟报告保存为 reports.json，另将 `[{"left":"a","right":"b","same":true}]` 保存为 pairs.json。两个文件都放在 Git 外。第一条命令会建议匹配一对，第二条对照标签计分。命令不会写入关联关系。
@@ -59,5 +65,11 @@ node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json 
 | 融资（6 对） | 0 | 3 | 1 | 2 | 0 / 0 |
 
 10 对有判断依据，程序判定 7 对。5 对已知关联中找到 3 对，另有 2 对关联和 1 对无关材料待核。若把同一主体同类材料全部合并，会错合 5 对。整理者按[采购流程编号](https://standard.open-contracting.org/latest/en/schema/identifiers/)、标包说明和前后报道的引用关系判定。整理者只有一人，制定规则前已看过材料。估计总体误差还需新项目和独立标注。
+
+### 同一采购人在不同项目中使用相同标包号
+
+[8f60558](https://github.com/runchengxie/research-desk/commit/8f60558d5dfe14b0747d01c12eb6c263508fdf5a) 确定规则后，另选两份公告复核。坎伯兰议会的[充电设施招标公告](https://www.find-tender.service.gov.uk/Notice/077709-2025/PDF#page=1)（2025 年 11 月 27 日）和[游乐设施合同公告](https://www.find-tender.service.gov.uk/Notice/086433-2025/PDF#page=1)（2025 年 12 月 30 日）都有 1、2 号标包。招标公告是旧版，项目参考号见第 5 页。合同公告的参考号见第 1 页。按采购流程编号和采购内容核对，两者属于不同项目。
+
+跨文档的 4 对均正确分开，包括标包号相同的 2 对。传入人工判断前后，程序的判断一致。这组材料只能检查误合并，无法衡量漏配。仍由同一人标注，结果与首组分开报告。
 
 Contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
