@@ -17,4 +17,8 @@ Keep a verified backup and capture the existing index definitions before any aut
 
 A local PostgreSQL 18.7 upgrade from the fork base retained all 101 migration records, reached 169 and stayed there on a repeat run. All indexes were valid. The comparison included the 86 source rows, a synthetic article and editorial topic, two backfilled reports and an unresolved paid receipt. The check measured preservation on these inputs, not production load or latency.
 
+The upgrade removed 14 of the 112 existing indexes and added 23. Eight other drop statements targeted indexes already absent in this fixture. Restoring the pre-upgrade backup into a separate database recovered all 112 definitions, the 101 migration records and the same sample data. The old migrator then ran successfully.
+
+Opening a large search index now reads SQLite metadata as arrays with numeric visibility and channel flags. This reduces temporary allocations without changing the index format. The [reader test](../tests/search-index-memory.standalone.test.ts) keeps the 30 MiB limit on peak RSS growth and checks channel, category and publication time after reopening.
+
 Use the [repository checks](../AGENTS.md) on the combined revision. The browser suite starts the real web listener against an isolated API. The offline research replay additionally checks the five read-only Blackwell summaries and the empty sample at `2025-03-01T00:00:00Z`. Missing historical delivery versions and authorized social material remain [open evidence gaps](todo.md). A passing mock does not supply those inputs.

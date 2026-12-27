@@ -330,31 +330,36 @@ function loadCorpus(snapshot: IndexSnapshot): DiskCorpus {
     const docTimelineMs = new Float64Array(n), docSortMs = new Float64Array(n);
     const docPubDiscMs = new Float64Array(n), docVisibleAfterMs = new Float64Array(n);
     const categoryToCode = new Map<string, number>(), sourceToCode = new Map<string, number>();
-    for (const r of db.prepare(`
-      SELECT d.slot, d.source_id, d.visibility, d.eligible, d.selected, d.seat, d.channel, d.category,
+    const rows = db.prepare(`
+      SELECT d.slot, d.source_id, d.visibility = 'public', d.eligible, d.selected, d.seat, d.channel = 'x', d.category,
              d.timeline_ms, d.sort_ms, d.pub_disc_ms, d.visible_after_ms,
              (p.slot IS NOT NULL) AS has_pool, coalesce(p.has_body, 0) AS has_body
       FROM docs d LEFT JOIN doc_pool p ON p.slot = d.slot ORDER BY d.slot
-    `).iterate() as Iterable<{
-      slot: number; source_id: string; visibility: string; eligible: number; selected: number; seat: number;
-      channel: string; category: string | null; timeline_ms: number; sort_ms: number; pub_disc_ms: number;
-      visible_after_ms: number | null; has_pool: number; has_body: number;
-    }>) {
-      const s = r.slot;
-      docFlags[s] = (r.visibility === "public" ? FLAG_PUBLIC : 0) | (r.eligible ? FLAG_ELIGIBLE : 0)
-        | (r.selected ? FLAG_SELECTED : 0) | (r.seat ? FLAG_SEAT : 0)
-        | (r.has_pool ? FLAG_HAS_POOL : 0) | (r.has_body ? FLAG_HAS_BODY : 0);
-      docChannel[s] = r.channel === "x" ? 1 : 0;
-      if (r.category !== null) {
-        let code = categoryToCode.get(r.category);
-        if (code === undefined) { code = categoryToCode.size + 1; categoryToCode.set(r.category, code); }
+    `);
+    // Avoid materializing a dictionary for each document when opening a large index.
+    rows.setReturnArrays(true);
+    type MetadataRow = [
+      slot: number, sourceId: string, isPublic: number, eligible: number, selected: number, seat: number,
+      isX: number, category: string | null, timelineMs: number, sortMs: number, pubDiscMs: number,
+      visibleAfterMs: number | null, hasPool: number, hasBody: number,
+    ];
+    for (const row of rows.iterate() as unknown as Iterable<MetadataRow>) {
+      const [s, sourceId, isPublic, eligible, selected, seat, isX, category, timelineMs, sortMs,
+        pubDiscMs, visibleAfterMs, hasPool, hasBody] = row;
+      docFlags[s] = (isPublic ? FLAG_PUBLIC : 0) | (eligible ? FLAG_ELIGIBLE : 0)
+        | (selected ? FLAG_SELECTED : 0) | (seat ? FLAG_SEAT : 0)
+        | (hasPool ? FLAG_HAS_POOL : 0) | (hasBody ? FLAG_HAS_BODY : 0);
+      docChannel[s] = isX;
+      if (category !== null) {
+        let code = categoryToCode.get(category);
+        if (code === undefined) { code = categoryToCode.size + 1; categoryToCode.set(category, code); }
         docCategory[s] = code;
       }
-      let srcCode = sourceToCode.get(r.source_id);
-      if (srcCode === undefined) { srcCode = sourceToCode.size; sourceToCode.set(r.source_id, srcCode); }
+      let srcCode = sourceToCode.get(sourceId);
+      if (srcCode === undefined) { srcCode = sourceToCode.size; sourceToCode.set(sourceId, srcCode); }
       docSource[s] = srcCode;
-      docTimelineMs[s] = r.timeline_ms; docSortMs[s] = r.sort_ms; docPubDiscMs[s] = r.pub_disc_ms;
-      docVisibleAfterMs[s] = r.visible_after_ms === null ? (r.selected ? Infinity : -Infinity) : r.visible_after_ms;
+      docTimelineMs[s] = timelineMs; docSortMs[s] = sortMs; docPubDiscMs[s] = pubDiscMs;
+      docVisibleAfterMs[s] = visibleAfterMs === null ? (selected ? Infinity : -Infinity) : visibleAfterMs;
     }
 
     const corpus: DiskCorpus = {

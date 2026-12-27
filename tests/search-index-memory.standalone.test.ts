@@ -68,6 +68,29 @@ function accuracyTests() {
     }
   });
 
+  test("disk search applies channel, category and release time together after reopening", async t => {
+    const item = { ...pub("released", "GPU"), channel: "x" as const, category: "paper",
+      selected: true, visible_after: at };
+    const rows = [
+      item, { ...item, article_id: "pending", visible_after: new Date(+at + 1) },
+      { ...item, article_id: "hidden", visibility: "withdrawn" },
+      { ...item, article_id: "uncategorized", category: null },
+      { ...item, article_id: "news", channel: "news" as const },
+    ];
+    const pool = rows.map(r => ({ article_id: r.article_id, direct: r.search_text, body: "", row_sig: "2" }));
+    const built = await createCorpusFromRowsForTest(rows.length, rows, pool);
+    t.after(() => built.close());
+    const reader = openCorpusFromDiskForTest(built.filePath);
+    try {
+      const filters = { channel: "x", category: "paper", tag: null } as const;
+      assert.deepEqual(await reader.pool({ ...browse, terms: ["gpu"], filters }), { ids: ["released"], total: 1 });
+      assert.deepEqual(await reader.pool({ ...browse, terms: ["gpu"], filters, now: new Date(+at - 1) }),
+        { ids: [], total: 0 });
+    } finally {
+      reader.close();
+    }
+  });
+
   test("listed substrings intersect terms, verify the report text, then apply visibility, ordering and the limit", async t => {
     resetSearchIndexForTest();
     t.after(resetSearchIndexForTest);
