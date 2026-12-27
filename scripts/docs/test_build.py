@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='editorial-manual-test-') as temporary:
     build(state, site)
     for name, digest in preserved.items():
         assert hashlib.sha256((site / name).read_bytes()).hexdigest() == digest, name
-    assert 'AI Editorial manual' in (site / 'index.html').read_text()
+    assert 'Research Desk manual' in (site / 'index.html').read_text()
     check_manual(site)
     assert (site / 'index.zh-CN/index.html').exists()
     assert not list(site.rglob('AGENTS*'))

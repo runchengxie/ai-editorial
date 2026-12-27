@@ -2,7 +2,7 @@
 
 [简体中文](daily-pages.zh-CN.md)
 
-The reading website and RSS now belong to [ai-editorial-pages](https://github.com/runchengxie/ai-editorial-pages), at [the new website](https://runchengxie.github.io/ai-editorial-pages/). This repository owns free-source collection, ranking, the private workbench and the [public v1 data contract](daily-brief-v1.md). The inherited dynamic app is not the public static reader.
+The reading website and RSS now belong to [research-desk-pages](https://github.com/runchengxie/research-desk-pages), at [the new website](https://runchengxie.com/research-desk-pages/). This repository owns free-source collection, ranking, the private workbench and the [public v1 data contract](daily-brief-v1.md). The inherited dynamic app is not the public static reader.
 
 The same workflow now defaults to documentation-only mode; choose refresh explicitly to collect sources. It publishes the manual with preserved v1 state. See [manual website operations](manual-site.md).
 

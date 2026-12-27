@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AI Editorial editions v1",
+  "title": "Research Desk editions v1",
   "description": "Cross-field source references, publication windows, source health, freshness and uniqueness are specified in daily-brief-v1.md and enforced by the consumer validator.",
   "type": "array",
   "minItems": 1,

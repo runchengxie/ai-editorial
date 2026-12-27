@@ -1,0 +1,66 @@
+# Research Desk 开发计划
+
+[English](todo.md) · [本地检索](research-search.zh-CN.md) · [采编操作](magazine.zh-CN.md)
+
+先回答一个问题。供应商公告、客户表态和视频中的「投产」，能否证明具体型号已交付？第一轮交付是一张附原始依据、能按当时版本复查的公司事件表。AI 资讯继续作为一个栏目。简报自动采集和发布保持暂停。
+
+## 当前能力与分工
+
+- [x] 引擎能检索本地授权文件，按平台与截止时间筛选，标记重复文本，查看同一视频里时间重叠的片段。它不能自动判断两篇报道是否同源。
+- [x] 公开阅读站独立维护双语阅读、归档、HTML 导出与 RSS。它不读取内部笔记。更名后源码目录改用 research-desk，既有数据、配置、数据库标记和服务名称继续使用 ai-editorial。旧 JSON 客户端需切换到 [新地址](https://runchengxie.com/research-desk/editions.json)。
+- [x] 五份 Blackwell 披露的手工摘要已用于本地回放。无截止时间命中五份，截止至 2025-03-01 UTC 命中零份，因为首次记录在其后。只验证时间过滤，不能当成历史覆盖或自动抽取成绩。
+
+## 第一轮 · 可复核的公司事件
+
+- [ ] **E1 · Research Desk，优先实施。** 给每条主张分配稳定编号，逐字段保存主体、产品、单位、说法、原文位置、版本摘要、支持或反驳依据。分开事件区间、发布时间、首次记录、版本生效时间和时间精度。更正追加新版本，旧版仍能重放。缺时间的资料可阅读，禁止进入历史样本。验收时用下方五份资料，确保投产、送样和量产系统交付互不覆盖。
+- [ ] **B1 · Bilibili Research，独立维护。** 用可选文件交接字幕、语音和画面文字。保留视频编号、分集、时间码及取样上限。导入两次只算一次。单独测试自然语言追问、回跳原片和证据不足时的回答。引擎不依赖平台登录或指定模型。
+- [ ] **S1 · 多平台资料工具，独立维护。** 选两类有权使用的社媒导出和一种公开 RSS，保留原网址、原时区、获取时间、版本及转载来源。以跨日、删改、无日期和断源样本测试。工具目录不计入已接入平台。
+- [ ] **E2 · Research Desk，依赖 E1。** 先做沪深北公告索引和美股 SEC 文件，再评估港日披露。维护证券代码有效期、公司别名和子公司关系。测试同名公司、改名、补充公告及缺正文。查询已有索引不能触发下载或模型调用。
+
+## 第二轮 · 尽调与研究输出
+
+- [ ] **E3 · E1 + E2。** 用一个多标包采购项目和一轮多次报道的融资测试。区分招标、候选、中标、合同、验收及终止。融资币种、金额与轮次逐项复核。再扩展专利申请与授权、招聘及供应链。记录误合并、漏合并与未知项。
+- [ ] **E4 · E2 + S1。** 将讨论热度、独立来源数量和事实状态分列。给一篇公告添加十份转载，独立证据数应不变。追加澄清只影响澄清后的版本。
+- [ ] **P1 · Research Desk Pages，依赖 E1。** 内部先做公司时间线、反证及待核实问题。公开端只读取审核过的投影。测试隐私字段、旧版本、过期输入、双语链接与 RSS。数据失效时保留上一次成功站点。
+- [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。按交易所日历计算最早可用时点，先报告覆盖率、缺失、修订及延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。
+- [ ] **Q2 · 全球市场研究与回测引擎，依赖 Q1。** 宏观初值、海外市场及跨资产行情独立维护。按实际公布时间对齐。回测只接收研究项目生成的带时间戳指令。用跨市场假日、停牌、成本和延迟一日的对照组检查结果。
+
+## 验收资料
+
+对照英伟达的[2024-05-22](https://investor.nvidia.com/news/press-release-details/2024/NVIDIA-Announces-Financial-Results-for-First-Quarter-Fiscal-2025/), [2024-08-28](https://investor.nvidia.com/news/press-release-details/2024/NVIDIA-Announces-Financial-Results-for-Second-Quarter-Fiscal-2025/), [2024-11-20](https://investor.nvidia.com/news/press-release-details/2024/NVIDIA-Announces-Financial-Results-for-Third-Quarter-Fiscal-2025/), [10-K](https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/nvda-20250126.htm) 和 [Dell](https://investors.delltechnologies.com/_assets/_f8845744f4a59f14bbbc72a050268bfe/delltechnologies/db/3595/34516/webcast_transcript/DELL_Q4FY25_Earnings_Transcript.pdf#page=3). 10-K 给出开始交付的财季，不能推算单日销量。
+
+## AIHOT 社区代码阅读清单
+
+2026-12-26 美东时间，[上游](https://github.com/KKKKhazix/AIHOT/commit/7c87fefbe9b576dad74efbbccf8a69a7207bfd01)显示 2,868 个分支，公开列表返回 2,864 个。181 个默认分支头不在上游主线历史中，含本项目。抽查 33 个候选的变更，选出下列 14 个。未运行第三方项目。链接固定到查阅版本。
+
+| 代码 | 任务 | 可尝试的做法 |
+| --- | --- | --- |
+| [anzchy/VCHOT](https://github.com/anzchy/VCHOT/blob/6e28452e8a060268a77fa0f165a1cfcba299f14f/modules/funding/backend/evidence.ts) | E1 | 融资金额、轮次、披露日分别绑定出处，修订保留前值。 |
+| [lamzw3968/AIHOT-A-Share](https://github.com/lamzw3968/AIHOT-A-Share/blob/c779db15808da30b977de5e83a6b1d92e01ad609/packages/backend/src/events/topic-heat.ts) | E4 | 按来源组算题材关注度，核验状态单列。 |
+| [HaKuLaMeTAT/AIHOT](https://github.com/HaKuLaMeTAT/AIHOT/blob/449f4d41cc7cbea13c29ed62989d07e16f2d9377/packages/backend/src/publication/stock-announcements.ts) | E2 | 按市场、代码和日期查询公告，不在查询时解析 PDF。 |
+| [EvanCaoJt/caoqiankan](https://github.com/EvanCaoJt/caoqiankan/blob/ee5dfc43bbd180dc671128bbeb7774cd1eea1c8d/tests/sec-filing-body.test.ts) | E2 | 测试申报编号、附件和目录页，区分正文缺失与未披露。 |
+| [axiom-wang/AIHOT](https://github.com/axiom-wang/AIHOT/blob/8a355cdbc1ed2f55ae7f361feef762749fccda3a/modules/tender-watch/backend/match.ts) | E3 | 按标包、地区和项目辨认更正、取消和后续合同。 |
+| [longxiaohai92/AIHOT](https://github.com/longxiaohai92/AIHOT/blob/c2fc8f4382f31c3f864df27d08ee877d94d600d4/modules/watch/tests/watch.standalone.test.ts) | E3 | 分开法律主体、专利阶段和分析师判断。 |
+| [xpsmsn/AIHOT](https://github.com/xpsmsn/AIHOT/blob/9db07bb214979761a7a19ddc274e63999b618fe2/packages/backend/src/sources/dates.ts) | S1 | 处理无时区时间，增加跨午夜和夏令时样本。 |
+| [JoeyMa-zh/FinanceHot](https://github.com/JoeyMa-zh/FinanceHot/blob/a15e610efb00178a43b2511ceb6285a93c80da1f/modules/market-today/calendar.ts) | Q2 | 保留宏观日历首次发布与后续修订。 |
+| [YiMuYouming/ym-short-term-hot](https://github.com/YiMuYouming/ym-short-term-hot/blob/4f381feab8e8ef1f4d18655bfd0567e2e24de9e6/modules/short-term-radar/web/radar-route.tsx) | P1 | 从题材进入个股详情，显示历史成分。 |
+| [yy7054wyq5/AIHOT](https://github.com/yy7054wyq5/AIHOT/blob/ea2dcc577b9832341aafad88caf1e668414e1a39/modules/watchlist/lib/relevance.ts) | E2 | 用产品名扩展公司检索，检查同名误配。 |
+| [lvchenyang/AIHOT](https://github.com/lvchenyang/AIHOT/blob/92d3041225ccfc6df4c119b5064bff47dc1a663c/tests/vision-body.test.ts) | B1 | 核对正文配图的表头、单位和图片位置。 |
+| [accelizero/AIHOT](https://github.com/accelizero/AIHOT/blob/7de279024a448b460ef75ef0ec42b301f2821346/scripts/youtube_asr_sync.py) | B1 | 分离转写任务，验证重复导入。 |
+| [duguwuji/rfidhot](https://github.com/duguwuji/rfidhot/blob/6353d3e074b713e9f1bfe36554aa92c4dfafdafb/tests/sources.test.ts) | S1 | 用新旧页面结构监控采集缺失。 |
+| [HoraceLuBFA/FilmTechNews](https://github.com/HoraceLuBFA/FilmTechNews/blob/80bf4378484ba26c94f1910a1027f9ea538f96fc/apps/api/src/routes/feeds.ts) | P1 | 周报只列变化、撤回和未决项。 |
+
+## 其他开源项目
+
+仅作设计参考。引入依赖前核对许可、数据授权、维护成本，并在同一批材料上与已有方法比较。
+
+| 项目 | 任务 | 试验 |
+| --- | --- | --- |
+| [dgunning/edgartools](https://github.com/dgunning/edgartools) | E2 | 对照 SEC 附件编号、XBRL 单位和修订。 |
+| [DIYgod/RSSHub](https://github.com/DIYgod/RSSHub) | S1 | 每个来源独立路由与样本，失败不等于零条新闻。 |
+| [zotero/translators](https://github.com/zotero/translators) | S1 | 分开页面识别、字段提取和样例测试。 |
+| [docling-project/docling](https://github.com/docling-project/docling) | E1 | 检验跨页表格及页码定位。 |
+| [opensanctions/nomenklatura](https://github.com/opensanctions/nomenklatura) | E2 | 抽查实体合并与拆分，保留人工裁决。 |
+| [ICIJ/datashare](https://github.com/ICIJ/datashare) | E1 | 比较全文命中与原始文档上下文。 |
+| [openbq-org/OpenBB](https://github.com/openbq-org/OpenBB) | Q1 | 对不同供应商的同一指标检查口径差异。 |
+| [dagster-io/dagster](https://github.com/dagster-io/dagster) | Q1 | 跟踪批次依赖和分区重跑，先用清单验证。 |

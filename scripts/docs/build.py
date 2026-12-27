@@ -13,8 +13,8 @@ import tempfile
 from urllib.parse import urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
-READER = 'https://runchengxie.github.io/ai-editorial-pages/'
-PAGES = ['editorial-setup', 'magazine', 'editorial-sources', 'daily-pages', 'manual-site', 'repository-layout']
+READER = 'https://runchengxie.com/research-desk-pages/'
+PAGES = ['todo', 'editorial-setup', 'magazine', 'editorial-sources', 'daily-pages', 'manual-site', 'repository-layout']
 
 
 def external(value):
@@ -25,7 +25,7 @@ def external(value):
 
 
 def redirect(url):
-    return f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={url}"><link rel="canonical" href="{url}"><title>AI Editorial</title></head><body><a href="{url}">{url}</a></body></html>'
+    return f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={url}"><link rel="canonical" href="{url}"><title>Research Desk</title></head><body><a href="{url}">{url}</a></body></html>'
 
 
 def build(state, output):
@@ -60,7 +60,7 @@ def build(state, output):
                 elif resolved in [REPO / 'docs/manual/index.md', REPO / 'docs/manual/index.zh-CN.md']:
                     replacement = resolved.name
                 else:
-                    replacement = 'https://github.com/runchengxie/ai-editorial/blob/main/' + resolved.relative_to(REPO).as_posix()
+                    replacement = 'https://github.com/runchengxie/research-desk/blob/main/' + resolved.relative_to(REPO).as_posix()
                 if parsed.fragment:
                     replacement += '#' + parsed.fragment
                 return '](' + replacement + ')'
@@ -76,7 +76,7 @@ def build(state, output):
             name = f"{edition['date']}.{locale}.html"
             previous = state / name
             (output / name).write_bytes(previous.read_bytes() if previous.exists() else redirect(READER + name).encode())
-    for name, fallback in [('zh-CN.html', redirect(READER + 'zh-CN.html')), ('feed.xml', f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>AI Editorial</title><link>{READER}</link><description>{READER}feed.xml</description><item><title>AI Editorial RSS</title><link>{READER}feed.xml</link><guid>ai-editorial-pages-rss-migration</guid><description>{READER}feed.xml</description></item></channel></rss>')]:
+    for name, fallback in [('zh-CN.html', redirect(READER + 'zh-CN.html')), ('feed.xml', f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Research Desk</title><link>{READER}</link><description>{READER}feed.xml</description><item><title>Research Desk RSS</title><link>{READER}feed.xml</link><guid>ai-editorial-pages-rss-migration</guid><description>{READER}feed.xml</description></item></channel></rss>')]:
         previous = state / name
         (output / name).write_bytes(previous.read_bytes() if previous.exists() else fallback.encode())
     (output / '.nojekyll').touch()

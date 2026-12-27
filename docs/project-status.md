@@ -4,7 +4,7 @@
 
 ## Last completed delivery
 
-PR18 completed the Material manual and private quality diagnostics on19November2026. Its source and installed worker revision is `a68a06a3ab7d143fde9f5c6c2cf805f3e31870a1`. Exact-main checks passed336 standalone,69 browser and1221 backend tests. The [manual](https://runchengxie.github.io/ai-editorial/) supports system/light/dark modes. The independent [reader](https://runchengxie.github.io/ai-editorial-pages/) serves news.
+PR18 completed the Material manual and private quality diagnostics on19November2026. Its source and installed worker revision is `a68a06a3ab7d143fde9f5c6c2cf805f3e31870a1`. Exact-main checks passed336 standalone,69 browser and1221 backend tests. The [manual](https://runchengxie.com/research-desk/) supports system/light/dark modes. The independent [reader](https://runchengxie.com/research-desk-pages/) serves news.
 
 The delivery retained the existing public v2 asset `ec79fdf5805283b270bcffc5ee60d719d59a65c738e1706e6942c66c448add24`, produced from `cd2aab9`; the reader renderer was `f2ccc365ab778d46cf620f87ff8669188ac8cee3`. Its manual-only publication preserved all8 captured v1 compatibility files byte-for-byte.
 
@@ -28,7 +28,7 @@ Both primary checkouts were clean on `main`, with no existing task branches or l
 | --- | --- | --- |
 | Engine source | `cd2aab93a36a68fc5cafd4a8c8e82c07bbd75171` on own `main` | PRs 13/14 merged; all five upstream updates included. Fetched upstream has no unmerged commits at this snapshot. |
 | Public v2 asset | `ec79fdf5805283b270bcffc5ee60d719d59a65c738e1706e6942c66c448add24` | Published immutable asset records engine revision `cd2aab9`; expanded weekly has 12 features,25 briefs,45 article references from 28 feeds. |
-| Reader source/deployment | `5bd79c80b37d994abc38909a52adbd3263ee9af6` | [Pages run 44280418210](https://github.com/runchengxie/ai-editorial-pages/actions/runs/44280418210) succeeded; live `build.json` identifies this reader and the v2 digest above. |
+| Reader source/deployment | `5bd79c80b37d994abc38909a52adbd3263ee9af6` | [Pages run 44280418210](https://github.com/runchengxie/research-desk-pages/actions/runs/44280418210) succeeded; live `build.json` identifies this reader and the v2 digest above. |
 | Installed local worker | `b115a0db0275fbc2c48dcce85bc19e142d331a9e` | Private installed-release configuration still selects this older immutable release. New source configuration is not automatically installed. |
 | Production database | Migration 0165 applied;0169 not applied | `selected_ledger.visible_at` remains. No production migration, runtime installation or configuration update is part of this audit. |
 | Automation | Timer disabled, generation service inactive; cloud workflows manual-only | A manual content deployment does not resume schedules. |
@@ -46,7 +46,7 @@ The public reader adopted the expanded data, not the newer collection runtime. I
 
 ## Validation and exceptions
 
-Baseline exact-main CI for the engine is [44274789941](https://github.com/runchengxie/ai-editorial/actions/runs/44274789941):1211 backend tests,69 browser tests, type/build, daily contract, migration safety, Docker and smoke/MCP gates passed. This is baseline evidence, not a claim that an uncommitted audit tree passed those checks. Audit PRs must validate their exact combined result against current main before integration.
+Baseline exact-main CI for the engine is [44274789941](https://github.com/runchengxie/research-desk/actions/runs/44274789941):1211 backend tests,69 browser tests, type/build, daily contract, migration safety, Docker and smoke/MCP gates passed. This is baseline evidence, not a claim that an uncommitted audit tree passed those checks. Audit PRs must validate their exact combined result against current main before integration.
 
 Local audit checks include isolated `npm ci`, engine typecheck/build,326 standalone tests,7 daily selection tests,1 daily output test and migration safety; reader baseline 12 tests rose to 13 with the disclosure regression, plus typecheck, Chromium and fixture builds. Retained paired evaluation uses saved public v1/v2 data and records both revisions. The final task report records exact PR/main CI and resulting integration revisions.
 

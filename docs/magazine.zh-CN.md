@@ -2,7 +2,7 @@
 
 [English](magazine.md)
 
-引擎生成内容，[ai-editorial-pages](https://github.com/runchengxie/ai-editorial-pages)负责展示。原 v1 标题链接接口保持不变，独立的 v2 刊物数据包含中英文标题与导语、编号正文、相关更新、快讯、前瞻日期和来源引用。
+引擎生成内容，[research-desk-pages](https://github.com/runchengxie/research-desk-pages)负责展示。原 v1 标题链接接口保持不变，独立的 v2 刊物数据包含中英文标题与导语、编号正文、相关更新、快讯、前瞻日期和来源引用。
 
 ## 材料与生成
 

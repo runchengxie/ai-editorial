@@ -11,7 +11,7 @@ test('producer publishes the existing JSON contract and redirects without reader
   const editions=JSON.parse(await readFile(path.join(out,'editions.json'),'utf8'));
   assert.equal(editions.length,1);assert.equal(editions[0].items.length,1);
   const index=await readFile(path.join(out,'index.html'),'utf8');
-  assert.match(index,/https:\/\/runchengxie.github.io\/ai-editorial-pages\//);
+  assert.match(index,/https:\/\/runchengxie\.com\/research-desk-pages\//);
   assert.match(index,/http-equiv="refresh"/);
   assert.ok(!(await readdir(out)).some(name=>/\.css$|\.js$/.test(name)));
   execFileSync(process.execPath,['scripts/daily-brief/build.ts','--fixture','--out',out,'--state',path.join(out,'editions.json')]);

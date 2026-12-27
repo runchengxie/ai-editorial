@@ -1,8 +1,10 @@
-# AI Editorial manual
+# Research Desk manual
 
-[简体中文](index.zh-CN.md) · [Read AI news](https://runchengxie.github.io/ai-editorial-pages/)
+[Roadmap and reference projects](../todo.md)
 
-AI Editorial collects source material and supports evidence review, draft preparation and manual publication. The dynamic workbench remains internal. The independent news website publishes reader issues and RSS.
+[简体中文](index.zh-CN.md) · [Read AI news](https://runchengxie.com/research-desk-pages/)
+
+Research Desk collects source material and supports evidence review, draft preparation and manual publication. The dynamic workbench remains internal. The independent news website publishes reader issues and RSS.
 
 Start with [local setup](../editorial-setup.md), then follow [magazine operations](../magazine.md). Read the [source catalog](../editorial-sources.md) before enabling collection. Scheduled collection and publication remain paused.
 

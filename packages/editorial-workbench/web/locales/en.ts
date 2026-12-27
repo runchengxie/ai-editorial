@@ -1,5 +1,5 @@
 export const en = {
-  productName: "AI Editorial",
+  productName: "Research Desk",
   nav: "Editorial",
   topicNav: "Topic",
   boardTitle: "Editorial workbench",
