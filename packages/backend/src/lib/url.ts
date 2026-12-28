@@ -1,6 +1,7 @@
 // URL normalisation for material identity, and the fetcher's network guard.
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import { assertSourceAccess } from "./source-access.ts";
 
 const TRACKING_PARAMS = /^(utm_[a-z]+|spm|from|ref|ref_src|ref_url|source|share_source|share_token|fbclid|gclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|scene|chksm|sessionid|srcid|clicktime|enterid|mkt_tok)$/i;
 
@@ -217,6 +218,8 @@ function blockedHostname(host: string): boolean {
 export async function assertPublicUrl(url: string, allowPrivate = false, resolve?: (host: string) => Promise<string[]>, privateHosts: readonly string[] = []): Promise<URL> {
   const u = new URL(url);
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`Blocked protocol ${u.protocol}`);
+  // A private-network exception does not convey permission to read a source.
+  assertSourceAccess(u);
   if (allowPrivate) return u;
   const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const listed = privateHosts.includes(host);

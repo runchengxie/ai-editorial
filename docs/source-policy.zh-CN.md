@@ -1,4 +1,4 @@
-# 采集核查，2026 年 12 月 27 日
+# 采集核查，2026 年 12 月 27 至 28 日
 
 [English](source-policy.md) · [离线公告](disclosures.zh-CN.md)
 
@@ -20,25 +20,34 @@
 
 [目录](../configs/industry/sources.json)共有 86 个信源，涉及 55 个主机。其中 81 个标为启用，分布在 52 个主机，包括 61 个 RSS、18 个 JSON 和 2 个网页列表。地址均使用 HTTPS，最短间隔 240 分钟，两个全文发布开关均关闭。按 4 个 RSS 的配置，杂志任务每轮最多另查 24 个链接来[核对原始日期](../packages/editorial-magazine/backend/evidence.ts)。正文读取、重试和跳转还会增加请求。目录标记不能证明运行状态或访问许可。
 
-在仓库根目录用 Node 24 运行以下命令。它只读本地目录，输出汇总计数。
+安装工作区依赖后，在仓库根目录用 Node 24 运行以下命令。它读取本地目录，应用杂志筛选规则并输出汇总计数，不访问订阅源。
 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
+import { sourceAccess } from "./packages/editorial-magazine/backend/selection.ts";
 const { sources } = JSON.parse(readFileSync("configs/industry/sources.json", "utf8"));
 const active = sources.filter(s => s.enabled !== false);
+const allowed = active.filter(s => sourceAccess(s) === "allowed");
+const paused = active.filter(s => sourceAccess(s) === "paused");
 const groups = Object.groupBy(active, s => new URL(s.config.feedUrl ?? s.config.url).hostname);
 const shared = Object.entries(groups).filter(([, rows]) => rows.length > 1);
-const details = active.filter(s => s.config.detail?.publishedAtAuthoritative);
+const details = allowed.filter(s => s.config.detail?.publishedAtAuthoritative);
 const limit = details.reduce((a, s) => a + Math.min(8, Math.max(1, Math.trunc(Number(s.config.detail.maxFetches) || 8))), 0);
 console.log({ total: sources.length, active: active.length, hosts: Object.keys(groups).length,
+  allowed: allowed.length, paused: paused.length,
+  allowedHosts: new Set(allowed.map(s => new URL(s.config.feedUrl ?? s.config.url).hostname)).size,
   fullText: sources.filter(s => s.site_fulltext || s.syndicate_fulltext).length,
   dateChecks: details.length, dateCheckLimit: limit });
 for (const [host, rows] of shared) console.log(host, rows.length);
 JS
 ```
 
-当前[技术筛选](../packages/editorial-magazine/backend/selection.ts)允许全部 81 个启用项通过，包括 5 个桥接源。程序无法自动判断授权。启用前重新核查条款、实际主机及跳转路径、联系标识、允许字段、保留期限、删除和下游使用权。遇到拒绝访问、验证挑战、权限不清或撤回即停止。不得换账号或线路绕过拒绝。
+共有 51 个主机的 76 条配置通过[杂志筛选](../packages/editorial-magazine/backend/selection.ts)。另外 5 条启用项都指向 `wechat2rss.bestblogs.dev`。12 月 28 日复核条款时，仍未确认有单独许可，也未能核实桥接主机的 robots 规则。系统在请求前将这 5 条标为 `paused`，核算来源健康度时分母仍为 81。报告中的 `allowedSources` 只统计通过筛选的起始网址。通过筛选后跳转到该主机，也会标为 `paused`。
+
+受控 HTTP 请求每次跳转都在 DNS 解析前[核对主机](../packages/backend/src/lib/source-access.ts)。强制刷新或允许访问私有网络都不会取消暂停。直接指定暂停主机时，程序不会发起 Jina 请求或生成付费回执。直接读取正文后跳转到该主机时，也不会改用渲染服务。测试使用本地模拟响应和临时数据库。第三方服务在外部跟随的跳转无法由本进程核查。
+
+通过技术筛选不能证明获得授权。启用前重新核查条款、实际主机及跳转路径、联系标识、允许字段、保留期限、删除和下游使用权。遇到拒绝访问、验证挑战、权限不清或撤回即停止。不得换账号或线路绕过拒绝。
 
 ## 请求限制的覆盖范围
 

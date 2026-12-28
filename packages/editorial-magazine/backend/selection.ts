@@ -1,15 +1,21 @@
 import { JINA_PREFIX } from "@aihot/backend/lib/jina-url";
+import { sourceAccessPaused } from "@aihot/backend/lib/source-access";
 import{publicUrl,audience}from'@aihot/backend/publication/daily';
 import{TOPIC_FILTERED_SOURCES,MAGAZINE_TOPICS,FINANCIAL_RELEASE_SOURCES,FINANCIAL_EDITORIAL_SOURCES,FINANCIAL_WORKFLOW_TOPICS,RESEARCH_SOURCES,COMMUNITY_SOURCES}from'@aihot/industry/magazine';
 import type{Candidate}from'@aihot/backend/sources/types';import type{Packet,Evidence}from'../contracts.ts';
 export interface ListingCandidate{source:{id:string;name:string;tier:string;kind:string;config:Record<string,any>;owner_entity_id?:string|null};c:Candidate;}
-export function sourceAllowed(source:any):boolean{
- if(source.enabled===false)return false;const c=source.config??{};let u:URL;try{u=new URL(source.kind==='rss'?c.feedUrl:c.url);}catch{return false;}
- if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.hostname===new URL(JINA_PREFIX).hostname)return false;
- if(source.kind==='rss')return true;
- if(source.kind==='web_list')return c.fetchVia!=='jina'&&(c.parseMode===undefined||c.parseMode==='html')&&c.adapter===undefined;
- return source.kind==='json_list'&&c.mode==='json_api'&&(!c.method||c.method==='GET')&&u.origin==='https://api.github.com'&&/^\/repos\/[^/]+\/[^/]+\/releases$/.test(u.pathname);
+export function sourceAccess(source:any):'excluded'|'paused'|'allowed' {
+ if(source.enabled===false)return 'excluded';
+ const c=source.config??{};
+ const u=URL.parse(source.kind==='rss'?c.feedUrl:c.url);
+ if(!u||!['http:','https:'].includes(u.protocol)||u.username||u.password||u.hostname.replace(/\.$/,'')===new URL(JINA_PREFIX).hostname)return 'excluded';
+ const supported=source.kind==='rss'
+  || source.kind==='web_list'&&c.fetchVia!=='jina'&&(c.parseMode===undefined||c.parseMode==='html')&&c.adapter===undefined
+  || source.kind==='json_list'&&c.mode==='json_api'&&(!c.method||c.method==='GET')&&u.origin==='https://api.github.com'&&/^\/repos\/[^/]+\/[^/]+\/releases$/.test(u.pathname);
+ if(!supported)return 'excluded';
+ return sourceAccessPaused(u)?'paused':'allowed';
 }
+export function sourceAllowed(source:any):boolean{return sourceAccess(source)==='allowed';}
 export function sourceAudience(row:ListingCandidate):Evidence['audience']{
  if(FINANCIAL_RELEASE_SOURCES.has(row.source.id))return 'finance';
  if(row.source.kind==='json_list')return 'development';

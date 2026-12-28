@@ -2,7 +2,7 @@
 
 [简体中文](editorial-sources.zh-CN.md)
 
-The source pack configures 86 sources, with 81 enabled and 5 paused. `configs/industry/sources.json` is authoritative for the magazine worker. The broader research/engineering expansion adds nine free feeds to the prior75/70 pack. Counts describe configured defaults, not guaranteed daily output. Verification date 2026-11-19.
+The magazine uses `configs/industry/sources.json`. Of the 86 entries, five are disabled and 81 are enabled. On 28 December 2026 the [offline check](source-policy.md) admitted 76 starting URLs. Access to five enabled BestBlogs bridge feeds remains paused pending permission. Automated collection remains off.
 
 ## Coverage and discovery
 
@@ -30,7 +30,7 @@ The five Chinese bridges initially returned403 in discovery probes, but later pa
 
 Captured public responses were replayed with external network disabled through the real RSS/HTML/JSON parsers. GitHub release captures used the existing designated CLI account after anonymous requests were rate-limited. All66 enabled sources except one transient failure produced dated entries. On the same captured corpus, the old magazine selection chose8 daily/16 weekly candidates; expanded selection chose30 daily from20 sources and60 weekly from33 sources. These are listing-level measurements, not guarantees of article-body extraction, factual accuracy or final prose counts. The obsolete Mistral URL is excluded from baseline selection and counted only after replacement. Full captures, comparisons and validation records live under DATA_ROOT/ai-editorial/evaluations/source-expansion-20261118, outside Git.
 
-New source first-import limits remain2/source. The configured81-source default therefore has a162-entry initial ceiling for the generic continuous collector; later runs have no such daily cap. The magazine instead selects at most30/60 candidates and bounds private text per item. It uses one Codex call per generated issue and preserves the existing3-call rolling24h budget; longer packets consume more subscription quota per call. See [magazine operations](magazine.md).
+The continuous collector's initial limit is two per source. At most 152 entries could come from the 76 eligible sources on first import. Later runs have no such daily cap. The magazine selects up to 30 daily or 60 weekly candidates and bounds private text per item. Generating an issue uses one Codex call, with a limit of three in 24 hours. Longer packets consume more subscription quota per call. See [magazine operations](magazine.md).
 
 ## Apply
 

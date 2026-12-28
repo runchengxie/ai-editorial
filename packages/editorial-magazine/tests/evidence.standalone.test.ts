@@ -1,5 +1,26 @@
 import{test}from'node:test';import assert from'node:assert/strict';import{MockAgent,getGlobalDispatcher,setGlobalDispatcher}from'undici';
 import{config}from'@aihot/backend/config';import{collectPacket}from'../backend/evidence.ts';
+
+test('paused feeds stay in the health denominator without a request', async () => {
+ const agent=new MockAgent(),previous=getGlobalDispatcher(),allowPrivate=config.allowPrivateNetworkFetch;
+ agent.disableNetConnect();setGlobalDispatcher(agent);config.allowPrivateNetworkFetch=true;
+ const bridge='https://wechat2rss.bestblogs.dev';
+ const feed=(id:string,feedUrl:string)=>({id,name:id,kind:'rss',tier:'T1',config:{feedUrl}});
+ const sources=[feed('one',bridge+'/one'),feed('two',bridge+'/two'),feed('ok','https://feed.example/ok'),feed('redirect','https://feed.example/redirect')];
+ const rss='<rss version="2.0"><channel><item><title>AI release</title><link>https://example.org/news</link><pubDate>Tue, 17 Nov 2026 10:00:00 GMT</pubDate></item></channel></rss>';
+ agent.get('https://feed.example').intercept({path:'/ok'}).reply(200,rss);
+ agent.get('https://feed.example').intercept({path:'/redirect'}).reply(302,'',{headers:{location:bridge+'/one'}});
+ agent.get(bridge).intercept({path:'/one'}).reply(200,rss);
+ agent.get(bridge).intercept({path:'/two'}).reply(200,rss);
+ let report:import('../backend/evidence.ts').CollectionReport|undefined;
+ try {
+  await assert.rejects(collectPacket('daily',{sources},new Date('2026-11-18T00:27:00Z'),{onReport:r=>{report=r;}}),/Insufficient source health/);
+  assert.equal(report?.enabledSources,4);
+  assert.equal(report?.allowedSources,2);
+  assert.deepEqual(report?.sources.map(s=>[s.id,s.status]),[['ok','available'],['one','paused'],['redirect','paused'],['two','paused']]);
+  assert.deepEqual(agent.pendingInterceptors().map(i=>i.path).sort(),['/one','/two']);
+ } finally {config.allowPrivateNetworkFetch=allowPrivate;setGlobalDispatcher(previous);await agent.close();}
+});
 test('release evidence uses original publication, filters prereleases and needs no page extraction or paid provider',async()=>{
  const previous=getGlobalDispatcher(),privateFetch=config.allowPrivateNetworkFetch;const agent=new MockAgent();agent.disableNetConnect();setGlobalDispatcher(agent);config.allowPrivateNetworkFetch=true;
  const body='The tool now supports CSV and document parsing for financial data workflows. This is a public release note with enough detail for a short sourced update. Access conditions and limitations remain unchanged.';

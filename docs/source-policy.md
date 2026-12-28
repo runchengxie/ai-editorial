@@ -1,4 +1,4 @@
-# Collection review, 27 December 2026
+# Collection review, 27–28 December 2026
 
 [简体中文](source-policy.zh-CN.md) · [Offline filings](disclosures.md)
 
@@ -20,25 +20,34 @@ Keep automation paused. New filing, discussion and video review commands use loc
 
 The [catalog](../configs/industry/sources.json) lists 86 sources across 55 hosts. It marks 81 active on 52 hosts, including 61 RSS feeds, 18 JSON lists and two HTML pages. All use HTTPS. The shortest interval is 240 minutes and both full-text publication flags are off. Four RSS configurations can add up to 24 [date checks](../packages/editorial-magazine/backend/evidence.ts) per magazine run. Separate body reads, retries and redirects can add more requests. An active catalog entry cannot establish runtime state or permission.
 
-Run the following from the repository root with Node 24. It reads only the local catalog and prints aggregate counts.
+Run the following from the repository root with Node 24 and the workspace packages installed. It reads the local catalog, applies the magazine's filter and prints aggregate counts without fetching a feed.
 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from "node:fs";
+import { sourceAccess } from "./packages/editorial-magazine/backend/selection.ts";
 const { sources } = JSON.parse(readFileSync("configs/industry/sources.json", "utf8"));
 const active = sources.filter(s => s.enabled !== false);
+const allowed = active.filter(s => sourceAccess(s) === "allowed");
+const paused = active.filter(s => sourceAccess(s) === "paused");
 const groups = Object.groupBy(active, s => new URL(s.config.feedUrl ?? s.config.url).hostname);
 const shared = Object.entries(groups).filter(([, rows]) => rows.length > 1);
-const details = active.filter(s => s.config.detail?.publishedAtAuthoritative);
+const details = allowed.filter(s => s.config.detail?.publishedAtAuthoritative);
 const limit = details.reduce((a, s) => a + Math.min(8, Math.max(1, Math.trunc(Number(s.config.detail.maxFetches) || 8))), 0);
 console.log({ total: sources.length, active: active.length, hosts: Object.keys(groups).length,
+  allowed: allowed.length, paused: paused.length,
+  allowedHosts: new Set(allowed.map(s => new URL(s.config.feedUrl ?? s.config.url).hostname)).size,
   fullText: sources.filter(s => s.site_fulltext || s.syndicate_fulltext).length,
   dateChecks: details.length, dateCheckLimit: limit });
 for (const [host, rows] of shared) console.log(host, rows.length);
 JS
 ```
 
-The current [technical filter](../packages/editorial-magazine/backend/selection.ts) would admit all 81 active entries, including the five bridge feeds. There is no automatic rights check. Before enabling any source, recheck terms, actual host and redirect paths, contact identification, permitted fields, retention, deletion and downstream rights. Stop on access refusal, challenge, unclear permission or withdrawal. Do not change accounts or routes to bypass a refusal.
+The [magazine filter](../packages/editorial-magazine/backend/selection.ts) admits 76 entries on 51 hosts. The other five active feeds use `wechat2rss.bestblogs.dev`. On 28 December we checked the terms again and could not verify separate authorization or the bridge host's robots rules. These five stay in the health denominator of 81. The collection report marks them `paused` before a read. Its `allowedSources` counts eligible starting URLs. An eligible URL that redirects to the paused host can also end up marked `paused`.
+
+The [host check](../packages/backend/src/lib/source-access.ts) runs before DNS on each guarded HTTP hop, including a forced refresh. A private network exception cannot lift it. A held target cannot start a Jina read or create its receipt. A direct article read that encounters the hold on a redirect stops before renderer fallback. Local tests use a mock dispatcher and a test database. Other services can follow redirects outside this process, so this control cannot verify their final destinations.
+
+Technical eligibility does not establish permission. Before enabling any source, recheck terms, actual host and redirect paths, contact identification, permitted fields, retention, deletion and downstream rights. Stop on access refusal, challenge, unclear permission or withdrawal. Do not change accounts or routes to bypass a refusal.
 
 ## What the request controls cover
 

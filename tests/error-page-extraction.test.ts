@@ -5,6 +5,7 @@
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
+import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import http from "node:http";
 import { after, before, test } from "node:test";
 import { config } from "@aihot/backend/config";
@@ -218,6 +219,27 @@ before(async () => {
   await sql`UPDATE budgets SET per_minute=1000,per_hour=1000,per_day=1000 WHERE service='jina'`;
 });
 after(async () => { server.close(); await stopBoss(); await closeDb(); });
+
+test("a paused bridge cannot start a renderer request or a receipt, including after a redirect", async () => {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  const bridge = "https://wechat2rss.bestblogs.dev";
+  const subject = `article:${T}:paused`;
+  try {
+    agent.get("https://source.invalid").intercept({ path: "/page" }).reply(302, "", { headers: { location: bridge + "/held" } });
+    agent.get(bridge).intercept({ path: "/held" }).reply(200, prose);
+    agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, "never rendered");
+    assert.equal(await extractFromUrl("https://source.invalid/page", subject), null);
+    await assert.rejects(jinaRead(bridge + "/held", { purpose: "source_listing", subject }), /Source access paused/);
+    assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+    assert.equal(agent.pendingInterceptors().length, 2);
+  } finally {
+    setGlobalDispatcher(previous);
+    await agent.close();
+  }
+});
 
 test("soft 404 and security interstitials cannot become native article bodies", () => {
   for (const page of [html("404 Not Found | Example", navigation), html("Just a moment...", challenge),

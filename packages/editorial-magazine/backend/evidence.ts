@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {fetchRss} from '@aihot/backend/sources/rss';
+import {SourceAccessPausedError} from '@aihot/backend/lib/source-access';
 import {fetchJsonList} from '@aihot/backend/sources/json-list';
 import {fetchWebList} from '@aihot/backend/sources/web-list';
 import {admitListing} from '@aihot/backend/sources/filters';
@@ -7,23 +8,29 @@ import {extractFromUrl} from '@aihot/backend/content/extract';
 import {publicUrl} from '@aihot/backend/publication/daily';
 import type {SourceRow,Candidate} from '@aihot/backend/sources/types';
 import {periodFor} from './compose.ts';
-import {sourceAllowed,sourceRelevant,selectCandidates,sourceAudience,evidenceTextLimit,planBodyReads,type ListingCandidate,type SelectionStats} from './selection.ts';
+import {sourceAccess,sourceRelevant,selectCandidates,sourceAudience,evidenceTextLimit,planBodyReads,type ListingCandidate,type SelectionStats} from './selection.ts';
 import type {Evidence,Packet} from '../contracts.ts';
 import {RESEARCH_SOURCES} from '@aihot/industry/magazine';
 export interface DiscoveryCheck{sourceId:string;url:string;listedAt:string|null;originalPublishedAt:string|null;status:'verified'|'outside_window'|'unverified';}
 export interface CollectionReport{
  kind:Packet['kind'];configuredSources:number;enabledSources:number;allowedSources:number;
- sources:{id:string;status:'available'|'empty'|'unavailable';listed:number;admitted:number;elapsedMs:number}[];
+ sources:{id:string;status:'available'|'empty'|'unavailable'|'paused';listed:number;admitted:number;elapsedMs:number}[];
  stages:{found:number;undated:number;outsideWindow:number;invalidUrl:number;inWindow:number;selected:number;insufficientText:number;usable:number;bodyReadAttempts:number;bodyReadFailures:number};
  selection:SelectionStats|null;discoveries:{verified:number;outside_window:number;unverified:number};
 }
 export async function collectPacket(kind:Packet['kind'],pack:{sources:any[]},now=new Date(),opts:{onDiscovery?:(check:DiscoveryCheck)=>void;onReport?:(report:CollectionReport)=>void}={}):Promise<Packet>{
- const period=periodFor(kind,now),rows=pack.sources.filter(sourceAllowed);
+ const period=periodFor(kind,now);
+ const rows=pack.sources.map(source=>({source,access:sourceAccess(source)})).filter(row=>row.access!=='excluded');
  const earliest=kind==='daily'?now.getTime()-72*3600000:Date.parse(period.coverageStart),latest=Date.parse(period.coverageEnd);
- const report:CollectionReport={kind,configuredSources:pack.sources.length,enabledSources:pack.sources.filter(s=>s.enabled!==false).length,allowedSources:rows.length,sources:[],stages:{found:0,undated:0,outsideWindow:0,invalidUrl:0,inWindow:0,selected:0,insufficientText:0,usable:0,bodyReadAttempts:0,bodyReadFailures:0},selection:null,discoveries:{verified:0,outside_window:0,unverified:0}};
+ const report:CollectionReport={kind,configuredSources:pack.sources.length,enabledSources:pack.sources.filter(s=>s.enabled!==false).length,allowedSources:rows.filter(r=>r.access==='allowed').length,sources:[],stages:{found:0,undated:0,outsideWindow:0,invalidUrl:0,inWindow:0,selected:0,insufficientText:0,usable:0,bodyReadAttempts:0,bodyReadFailures:0},selection:null,discoveries:{verified:0,outside_window:0,unverified:0}};
  const emitReport=()=>{report.sources.sort((a,b)=>a.id.localeCompare(b.id));opts.onReport?.(report);};
  const found:ListingCandidate[]=[];let good=0;
- for(let start=0;start<rows.length;start+=4)await Promise.all(rows.slice(start,start+4).map(async(source:any)=>{
+ for(let start=0;start<rows.length;start+=4)await Promise.all(rows.slice(start,start+4).map(async({source,access})=>{
+  // Preserve the coverage denominator when a configured source is held.
+  if(access==='paused'){
+   report.sources.push({id:source.id,status:'paused',listed:0,admitted:0,elapsedMs:0});
+   return;
+  }
   const started=Date.now();const sourceReport:CollectionReport['sources'][number]={id:source.id,status:'unavailable',listed:0,admitted:0,elapsedMs:0};report.sources.push(sourceReport);
   try{const row:SourceRow={...source,uses:[],enabled:true,cursor:null,fail_count:0};
    const listing=source.kind==='rss'?(await fetchRss(row)).candidates:source.kind==='json_list'?await fetchJsonList(row):await fetchWebList(row);
@@ -40,7 +47,10 @@ export async function collectPacket(kind:Packet['kind'],pack:{sources:any[]},now
      return status==='verified'?{...c,publishedAt:original,publicationTime:body!.publicationTime??original!.toISOString(),bodyText:body!.text,bodyStatus:'ok'}:null;
     }));for(const c of verified)if(c)found.push({source,c});}
    }else for(const c of candidates)found.push({source,c});
-  }catch{sourceReport.status='unavailable';console.warn(`magazine listing unavailable: ${source.id}`);}finally{sourceReport.elapsedMs=Date.now()-started;}
+  }catch(error){
+   sourceReport.status=error instanceof SourceAccessPausedError?'paused':'unavailable';
+   console.warn(`magazine listing ${sourceReport.status}: ${source.id}`);
+  }finally{sourceReport.elapsedMs=Date.now()-started;}
  }));
  report.stages.found=found.length;
  if(!rows.length||good/rows.length<.5){emitReport();throw new Error('Insufficient source health for magazine generation');}

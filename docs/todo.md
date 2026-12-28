@@ -10,7 +10,7 @@ Start with the [offline evidence checks](disclosures.md). The five Blackwell sum
 
 ## Current scope
 
-- [x] [Check listing rate limits offline](source-policy.md) across redirects, queued requests and HTML metadata. Honor refusal headers before reading the body. Cross-process quotas and automatic robots checks remain open. Collection stays paused.
+- [x] [Check listing rate limits offline](source-policy.md) across redirects, queued requests and HTML metadata. Honor refusal headers before reading the body. Keep five BestBlogs bridge feeds paused before DNS while their permission remains unclear. Cross-process quotas and automatic robots checks remain open. Collection stays paused.
 
 - [x] [Review company evidence](company-events.md) in the private workbench. Compare visible versions by field, inspect counterevidence and match the history digest to the study input. The browser keeps excerpts and notes local.
 

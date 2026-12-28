@@ -12,6 +12,28 @@ import { guardedFetch } from "@aihot/backend/lib/http-fetch";
 import { fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { assertPublicUrl, guardedLookup, isBlockedAddress } from "@aihot/backend/lib/url";
 
+test("a paused feed host is refused before DNS, including private feed and development modes", async () => {
+  const host = "wechat2rss.bestblogs.dev";
+  const paused = /Source access paused/;
+  let lookups = 0;
+  const resolve = async () => { lookups++; return ["93.184.216.34"]; };
+  for (const url of [
+    "https://" + host + "/feed/private.xml?secret=never-log",
+    "http://WECHAT2RSS.BESTBLOGS.DEV.:8080/feed",
+    "https://%77echat2rss.bestblogs.dev/rss",
+    "https://r.jina.ai/https://" + host + "/feed",
+  ]) {
+    await assert.rejects(assertPublicUrl(url, false, resolve, [host]), (error: Error) =>
+      paused.test(error.message) && !error.message.includes("never-log"));
+    await assert.rejects(assertPublicUrl(url, true), paused);
+  }
+  assert.equal(lookups, 0);
+  for (const other of [host + ".example.org", "api.bestblogs.dev", "example.org"]) {
+    assert.equal((await assertPublicUrl("https://" + other + "/" + host, false, resolve)).hostname, other);
+  }
+  assert.equal(lookups, 3);
+});
+
 let hits = 0;
 const server = http.createServer((_req, res) => { hits++; res.end("public content"); });
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));

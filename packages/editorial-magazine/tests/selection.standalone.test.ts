@@ -1,6 +1,13 @@
 import{test}from'node:test';import assert from'node:assert/strict';
 import{selectCandidates,sourceAllowed,evidenceTextLimit,sourceAudience,planBodyReads}from'../backend/selection.ts';
 import type{ListingCandidate}from'../backend/selection.ts';
+
+test('magazine selection excludes a paused bridge regardless of source name',()=>{
+ const feed=(feedUrl:string)=>sourceAllowed({id:'custom',kind:'rss',enabled:true,config:{feedUrl}});
+ assert.equal(feed('https://wechat2rss.bestblogs.dev/feed/test.xml'),false);
+ assert.equal(feed('http://WECHAT2RSS.BESTBLOGS.DEV.:8080/other'),false);
+ assert.equal(feed('https://example.org/wechat2rss.bestblogs.dev/feed/test.xml'),true);
+});
 const entry=(i:number,group='development'):ListingCandidate=>({source:{id:`s-${Math.floor(i/2)}`,name:group==='finance'?'Financial tools':'Developer tools',tier:'T1',kind:'rss',config:{}},c:{title:`${group==='finance'?'Financial':group==='general'?'Model news':'Python API'} product announcement ${i}`,url:`https://source${Math.floor(i/2)}.example/item/${i}`,publishedAt:new Date('2026-11-17T10:00:00Z')}});
 test('fills larger windows with source diversity and retains general/model coverage',()=>{
  const rows=Array.from({length:120},(_,i)=>entry(i,i<12?'finance':i<100?'development':'general'));

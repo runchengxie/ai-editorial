@@ -4,6 +4,7 @@ import { rejectConnectFailure } from "./llm.ts";
 import { randomUUID } from "node:crypto";
 import { credential } from "../config.ts";
 import { guardedFetch } from "../lib/http-fetch.ts";
+import { assertSourceAccess } from "../lib/source-access.ts";
 import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { assertAccepted, paidRequest } from "./receipts.ts";
 
@@ -30,6 +31,7 @@ export async function jinaRead(
   targetUrl: string,
   opts: { purpose: string; subject: string; format?: "markdown" | "html"; cacheToleranceSeconds?: number; perRead?: boolean; round?: string; removeSelector?: string },
 ): Promise<{ markdown: string; raw: string; receiptId: number }> {
+  assertSourceAccess(new URL(targetUrl));
   const key = credential("collectors", "JINA_API_KEY");
   if (!key) throw new Error("JINA_API_KEY is not configured");
   const base = (credential("collectors", "JINA_BASE_URL") ?? JINA_PREFIX).replace(/\/$/, "");

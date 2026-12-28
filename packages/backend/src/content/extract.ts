@@ -4,6 +4,7 @@ import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { KeyedCircuit } from "../lib/circuit.ts";
 import { guardedFetch, languageHeaders } from "../lib/http-fetch.ts";
+import { SourceAccessPausedError } from "../lib/source-access.ts";
 import { assertPageContent, UnavailablePageError } from "../lib/page-content.ts";
 import { escapeXml, stripTags } from "../lib/text.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
@@ -128,8 +129,9 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
         }
       }
     }
-  } catch {
-    // fall through to Jina
+  } catch (error) {
+    // A redirect to a paused source must not start a second read through a renderer.
+    if (error instanceof SourceAccessPausedError) return null;
   }
   // Outside the page's read: a failure of the store while checking the cover is no unreadable page.
   if (read) return { ...read.body, cover: opts.includeCover === false ? null : await articleCover(read.body.cover ?? null, url, read.pageUrl, opts.sourceId) };

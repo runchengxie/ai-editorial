@@ -34,6 +34,17 @@ after(async () => {
 });
 
 const origin = "https://publisher.invalid";
+
+test("forced RSS, redirected listings and detail requests cannot contact the paused bridge", async () => {
+  const bridge = "https://wechat2rss.bestblogs.dev";
+  const paused = /Source access paused/;
+  mockAgent.get(bridge).intercept({ path: "/paused" }).reply(200, "never fetched");
+  mockAgent.get(origin).intercept({ path: "/to-bridge" }).reply(302, "", { headers: { location: bridge + "/paused" } });
+  await assert.rejects(fetchRss(source("rss", { feedUrl: bridge + "/paused" }), { force: true }), paused);
+  await assert.rejects(fetchListing(origin + "/to-bridge"), paused);
+  await assert.rejects(fetchDetail(bridge + "/paused", source("rss", {}), { date: true, title: false, summary: false }), paused);
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/paused"));
+});
 const channelPath = "/feeds/videos.xml?channel_id=UCV03SRZXJEz-hchIAogeJOg";
 const youtube = "https://www.youtube.com";
 const xml = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>A new video</title><link href="https://www.youtube.com/watch?v=video"/><published>2026-10-02T19:44:06Z</published></entry></feed>';
