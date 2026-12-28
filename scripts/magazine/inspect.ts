@@ -1,3 +1,4 @@
+import {magazineLogin} from './github.ts';
 // Free evidence inspection only: never imports model generation or publication.
 import {mkdir,mkdtemp,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import {closeDb} from '@aihot/backend/db';
 
 const args=process.argv.slice(2);
 if(args.includes('--help')){
- console.log('Usage: node scripts/magazine/inspect.ts [--kind daily|weekly|both] [--at ISO-date]\nRequires DATA_ROOT. Optionally reads MAGAZINE_GITHUB_TOKEN_FILE for public release listings.\nWrites private evidence and a count summary under DATA_ROOT/ai-editorial/evaluations/. No model calls or publication.');
+ console.log('Usage: node scripts/magazine/inspect.ts [--kind daily|weekly|both] [--at ISO-date]\nRequires DATA_ROOT. Optionally reads GH_BINARY for public release listings.\nWrites private evidence and a count summary under DATA_ROOT/ai-editorial/evaluations/. No model calls or publication.');
 }else try{
  const options=new Map<string,string>();
  for(let i=0;i<args.length;i+=2){
@@ -25,8 +26,7 @@ if(args.includes('--help')){
  const data=await realpath(dataRoot),repo=await realpath(path.resolve(import.meta.dirname,'../..'));
  const code=process.env.CODE_ROOT?await realpath(process.env.CODE_ROOT):repo;
  if(data===code||data.startsWith(code+path.sep)||data===repo||data.startsWith(repo+path.sep))throw new Error('DATA_ROOT must be outside source repositories');
- const tokenFile=process.env.MAGAZINE_GITHUB_TOKEN_FILE;
- if(tokenFile){const token=(await readFile(tokenFile,'utf8')).trim();if(!token)throw new Error('Designated GitHub credential is empty');process.env.GITHUB_TOKEN=token;}
+ if(process.env.GH_BINARY)process.env.GITHUB_TOKEN=(await magazineLogin()).env.GH_TOKEN;
  process.umask(0o077);
  await mkdir(path.join(data,'ai-editorial/evaluations'),{recursive:true,mode:0o700});
  const output=await mkdtemp(path.join(data,'ai-editorial/evaluations',`magazine-inspect-${new Date().toISOString().replace(/[:.]/g,'-')}-`));
