@@ -59,6 +59,7 @@ interface ReportRow extends RepresentativeIdentity {
   url: string;
   selected: boolean;
   at: Date;
+  publication_time: string | null;
   source_id: string;
   source_name: string;
   first_party: boolean;
@@ -71,9 +72,13 @@ interface ReportRow extends RepresentativeIdentity {
  * pool-eligible articles; imported hot stories also carry reports the pool leaves out. hot_signal
  * material only adds heat and is not listed.
  */
-async function storyReports(storyId: number, now: Date): Promise<ReportRow[]> {
+async function storyReports(storyId: number, now: Date, forPoster: boolean): Promise<ReportRow[]> {
+  // Only the poster needs to verify minute precision. Never replace the public snapshot's clock.
+  const precision = forPoster ? sql`(SELECT a.publication_time FROM articles a
+    WHERE a.id = p.article_id AND a.published_at = p.published_at)` : sql`NULL`;
   return sql<ReportRow[]>`
     SELECT DISTINCT ON (p.article_id) p.article_id AS id, p.title, p.original_title AS "originalTitle", p.tags, p.summary, p.url, p.selected,
+      ${precision} AS publication_time,
       coalesce(p.published_at, p.discovered_at) AS at, s.id AS source_id, s.name AS source_name,
       (s.tier = 'T1') AS first_party, f.id AS fact_id,
       CASE WHEN ${compositeCondition()} THEN 'mention' ELSE fa.role END AS role, p.body_mode, p.score, p.timeline_at, ${REPRESENTATIVE_COLUMNS}
@@ -95,10 +100,10 @@ function reportView(r: ReportRow): StoryReportView {
 }
 
 /** The story's public heading, its reports newest first, and its developments. */
-async function storyContent(storyId: number, now: Date, textClock?: Date) {
+async function storyContent(storyId: number, now: Date, textClock?: Date, forPoster = false) {
   const [[s], reports, facts, texts] = await Promise.all([
     sql<{ public_id: string; title: string; latest_at: Date | null }[]>`SELECT public_id::text, title, latest_at FROM stories WHERE id = ${storyId}`,
-    storyReports(storyId, now),
+    storyReports(storyId, now, forPoster),
     sql<{ id: number; public_id: string; title: string }[]>`SELECT id, public_id, title FROM facts WHERE story_id = ${storyId}`,
     storyTexts([storyId], textClock),
   ]);
@@ -169,10 +174,26 @@ async function storyRank(storyId: number): Promise<number | null> {
   return ranking?.entries.find((entry) => entry.storyId === storyId)?.rank ?? null;
 }
 
+/** Keep the first and latest direct reports. Between them, prefer the best covered
+ * other development. A representative's time and source always travel together. */
+function keyReports({ primaryReports, developments }: NonNullable<Awaited<ReturnType<typeof storyContent>>>): StoryReportView[] {
+  // Ingestion retains a day, a normalized ISO instant or null. Midnight alone proves nothing.
+  const hasTime = (r: ReportRow) => r.publication_time === r.at.toISOString();
+  const timed = primaryReports.filter(hasTime);
+  if (timed.length < 2) return [];
+  const first = timed.at(-1)!;
+  const last = timed.find(r => r.title !== first.title || r.summary !== first.summary);
+  if (!last) return [];
+  const middle = developments
+    .filter(({ representative: r }) => hasTime(r) && r.at > first.at && r.at < last.at && r.fact_id !== first.fact_id && r.fact_id !== last.fact_id)
+    .sort((a, b) => b.reportCount - a.reportCount)[0]?.representative;
+  return (middle ? [first, middle, last] : [first, last]).map(reportView);
+}
+
 /** The public fields the share image draws, from the same reports and ranking as the story page. */
 export async function loadStoryShare(storyId: number, now?: Date) {
-  const content = await storyContent(storyId, now ?? new Date(), now);
-  return content && { ...content.head, signalLatestAt: content.signalLatestAt, rank: await storyRank(storyId) };
+  const content = await storyContent(storyId, now ?? new Date(), now, true);
+  return content && { ...content.head, timeline: keyReports(content), signalLatestAt: content.signalLatestAt, rank: await storyRank(storyId) };
 }
 
 const clocks = cached(sourceClocks, { freshMs: 30_000, maxStaleMs: 30_000, listenHealthy: isCacheNotifyConnected, requireListen: true });

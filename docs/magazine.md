@@ -72,6 +72,10 @@ The fixed GitHub release container `magazine-current` holds immutable `magazine-
 
 The reader independently validates the manifest, payload digest, all source references, dates and freshness. It publishes daily/weekly pages, issue RSS and inline-styled HTML exports. The active library retains up to30daily and12weekly editions. Raw evidence, quote anchors, model credentials and internal workbench notes are not exported. The release tag is a stable data container, not a claim that every asset uses its original tag commit; producerRevision records the actual checked source revision.
 
+### Story posters in the internal app
+
+The internal app renders `/og/stories/posters/<publicId>.png` on request. The timeline shows when sources published their reports in Beijing time (UTC+8). Use the underlying evidence to date the event itself. Only released direct reports with a confirmed publication timestamp qualify for the timeline. A calendar day, discovery time or timestamp that disagrees with the public copy cannot supply a minute. With fewer than two distinct eligible reports, the poster keeps the overview and coverage counts alone. Rendering a poster does not publish an edition.
+
 ## Validation
 
 Run root typecheck, built dynamic-app/web/backend checks, module tests and the reader's contract/browser suites. Model tests use local stubs; a real CLI evaluation must use its own data/database and explicitly enabled quota budget. Record producer/reader revisions, corpus, receipts, public/private projection and desktop/mobile screenshots under the external task evaluation directory. Publication requires both latest daily and weekly editions.
