@@ -98,6 +98,68 @@ test("compare all cross-document lots without using stage or the labels as predi
   );
 });
 const procurement = { ...tender, ocid: "ocds-a12b34-Example-A" };
+test("source lot IDs can establish scope even when a later notice omits context", () => {
+  const a = report("a", procurement);
+  for (const stage of ["no_award", "completion"]) {
+    const later = { ...procurement, stage, region: null, project: null };
+    for (const [lot, match] of [
+      ["01", true],
+      ["02", false],
+      [null, null],
+    ] as const) {
+      const b = report("b", { ...later, lot });
+      const result = reportPairs(batch(a, b), [pair]);
+      const [p] = result.pairs;
+      assert.equal(p.scope, "procurement_lot");
+      assert.equal(p.match, match);
+      assert.deepEqual(p.differences, lot === "02" ? ["lot"] : []);
+      assert.deepEqual(p.missing, [
+        "region",
+        "project",
+        ...(lot ? [] : ["lot"]),
+      ]);
+      assert.deepEqual(result.pairs, reportPairs(batch(b, a)).pairs);
+      assert.equal(result.audit.unknown_pairs, Number(lot === null));
+    }
+    const partial = reportPairs(batch(report("a", tender), report("b", later)))
+      .pairs[0];
+    assert.equal(partial.match, null);
+    assert.deepEqual(partial.missing, ["region", "project", "ocid"]);
+  }
+});
+test("without an OCID every part of the fallback key is required", () => {
+  for (const field of ["project", "region", "lot"]) {
+    const missing = { ...tender, [field]: null, stage: "completion" };
+    for (const other of [missing, tender, { ...tender, lot: "02" }]) {
+      for (const [a, b] of [
+        [missing, other],
+        [other, missing],
+      ]) {
+        const result = reportPairs(batch(report("a", a), report("b", b)), [
+          pair,
+        ]);
+        assert.equal(result.pairs[0].match, null);
+        assert.deepEqual(result.pairs[0].missing, [field]);
+        assert.equal(result.audit.unknown_pairs, 1);
+      }
+    }
+  }
+});
+test("explicit null context is limited to procurement mentions", () => {
+  const check = (subject: object) =>
+    reportPairs(batch(report("a", tender), report("b", subject)));
+  for (const field of ["project", "region"]) {
+    for (const value of [undefined, "  "])
+      assert.throws(() => check({ ...procurement, [field]: value }));
+    for (const stage of [
+      "supply",
+      "patent_application",
+      "patent_grant",
+      "hiring",
+    ])
+      assert.throws(() => check({ ...tender, stage, [field]: null }));
+  }
+});
 test("a later contract can share a procurement lot despite a new reference and delivery area", () => {
   const a = {
     ...report("a", { ...procurement, stage: "contract" }),

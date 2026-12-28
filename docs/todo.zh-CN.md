@@ -29,12 +29,12 @@
 
 ## 第二轮 · 尽调与研究输出
 
-- [x] **E3 · E1 + E2。** [首组六份材料](disclosures.zh-CN.md)产生 12 对，其中 10 对有人工判断，程序判定的 7 对均一致，另 3 对待核。已知的 5 对关联仅找到 3 对。另两个项目的 4 对无关材料均正确分开。再核对 8 对材料时，补入采购流程编号找回了 2 对漏配的标包，合同仍分开保留。人工判断也参考了该编号。真实案例已覆盖招标、中标和合同。候选、验收和终止仍用模拟资料测试。
-  - [ ] 用未见项目和独立标注检验漏配，再扩展专利申请与授权、招聘和供应链的实样核查。
+- [x] **E3 · E1 + E2。** [配对核查](disclosures.zh-CN.md)在首组材料中找到 5 对已知关联中的 3 对。新核对的 8 份公告有 7 对已知关联，补入公告明载的采购流程编号后，从找回 1 对提高到 4 对。另 3 对涉及合同完结，缺少标包号。未授标的决定单独保留。候选、验收和提前终止仍用模拟资料测试。
+  - [ ] 另请一人独立标注新项目，检验漏配。再扩展专利申请与授权、招聘和供应链的实样核查。
 - [x] **E4 · E2 + S1。** 将讨论热度、独立来源数量和事实状态分列。给一篇公告添加十份转载，独立证据数应不变。追加澄清只影响澄清后的版本。
 - [x] **P1 · Research Desk Pages，依赖 E1。** 内部先做公司时间线、反证及待核实问题。公开端只读取审核过的投影。测试隐私字段、旧版本、过期输入、双语链接与 RSS。数据失效时保留上一次成功站点。[双语阅读站预览](https://github.com/runchengxie/research-desk-pages/pull/10)已通过，未启用事件发布。
-- [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。[时点工具](https://github.com/runchengxie/quant-alternative-data/pull/71)和[回执核查](https://github.com/runchengxie/quant-alternative-data/pull/73)使用明确列出的交易日。先核对交付事件的缺失、修订和延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。
-- [ ] **Q2 · 全球市场研究与回测引擎，依赖 Q1。** 宏观初值、海外市场及跨资产行情独立维护。按实际公布时间对齐。回测只接收研究项目生成的带时间戳指令。[交易日对照](https://github.com/runchengxie/global-market-research/pull/143)已通过跨市场假日、停牌、成本和延迟一交易日的合成测试。真实重放仍缺当时留存的输入。
+- [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。[时点工具](https://github.com/runchengxie/quant-alternative-data/pull/71)和[回执核查](https://github.com/runchengxie/quant-alternative-data/pull/73)使用明确列出的交易日。评估前[冻结样本、回执历史和日历](https://github.com/runchengxie/quant-alternative-data/pull/90)。[40 份年报](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/annual-evidence.zh-CN.md)提取出 48 条主张，均缺经核实的历史回执。先核对交付事件的缺失、修订和延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。
+- [ ] **Q2 · 全球市场研究与回测引擎，依赖 Q1。** 宏观初值、海外市场及跨资产行情独立维护。按实际公布时间对齐。回测只接收研究项目生成的带时间戳指令。[交易日对照](https://github.com/runchengxie/global-market-research/pull/143)已通过跨市场假日、停牌、成本和延迟一交易日的合成测试。[回放核查](https://github.com/runchengxie/global-market-research/pull/145)要求提供原日历、单独保存的研究清单和指定截止时间的报告，不含截止时刻。沪市与纳斯达克的 8 组合成对照均复现原结果。真实重放仍缺当时留存的输入。
 
 ## 验收资料
 

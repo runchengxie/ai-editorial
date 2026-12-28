@@ -193,6 +193,35 @@ test("dated aliases, namesakes, subsidiaries, amendments and SEC identifiers", (
   );
 });
 
+test("keep no award and normal completion separate from acceptance and termination", () => {
+  const stages = ["no_award", "completion", "acceptance", "termination"];
+  const subject = { type: "project", region: "NE", project: "P", lot: "1" };
+  const filings = stages.map((stage, index) => ({
+    ...filing,
+    id: String(index),
+    subject: { ...subject, stage, lot: index === 0 ? "2" : "1" },
+  }));
+  const { groups } = diligence(disclosures({ ...catalog, filings }));
+  assert.deepEqual(
+    groups.map((g) =>
+      g.reports.map(({ subject: s }) => s?.type === "project" && s.stage),
+    ),
+    [["no_award"], ["completion", "acceptance", "termination"]],
+  );
+  for (const field of ["project", "region"])
+    assert.throws(() =>
+      disclosures({
+        ...catalog,
+        filings: [
+          {
+            ...filing,
+            subject: { ...subject, stage: "completion", [field]: null },
+          },
+        ],
+      }),
+    );
+});
+
 test("lot boundaries, stages and field conflicts across financing reports", () => {
   const project = {
     type: "project",

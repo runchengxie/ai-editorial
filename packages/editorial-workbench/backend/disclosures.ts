@@ -19,13 +19,18 @@ const entity = z
     seen: stamp,
   })
   .refine((e) => (!e.to || e.to >= e.from) && e.issuer !== e.parent);
-const stage = z.enum([
+export const procurementStages = [
   "tender",
   "candidate",
   "award",
+  "no_award",
   "contract",
   "acceptance",
+  "completion",
   "termination",
+] as const;
+const stage = z.enum([
+  ...procurementStages,
   "patent_application",
   "patent_grant",
   "hiring",

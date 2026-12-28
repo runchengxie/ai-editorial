@@ -4,6 +4,7 @@ import {
   key,
   pairId,
   pairLabels,
+  procurementStages,
   project,
   stamp,
 } from "./disclosures.ts";
@@ -20,6 +21,8 @@ const terms = funding
 // Validate the published prefix and preserve the case of the local component.
 const projectMention = project
   .extend({
+    region: key.nullable(),
+    project: key.nullable(),
     ocid: z
       .string()
       .max(240)
@@ -28,15 +31,8 @@ const projectMention = project
   })
   .refine(
     (s) =>
-      !s.ocid ||
-      [
-        "tender",
-        "candidate",
-        "award",
-        "contract",
-        "acceptance",
-        "termination",
-      ].includes(s.stage),
+      procurementStages.some((stage) => stage === s.stage) ||
+      (!s.ocid && s.region !== null && s.project !== null),
   );
 const report = z.strictObject({
   id: key,
@@ -75,8 +71,12 @@ function compare(left: Report, right: Report) {
   let days: number | null = null;
   let scope: "procurement_lot" | undefined;
   if (a.type === "project" && b.type === "project") {
-    for (const field of ["region", "project"] as const)
-      if (normalize(a[field]) !== normalize(b[field])) differences.push(field);
+    for (const field of ["region", "project"] as const) {
+      const x = a[field],
+        y = b[field];
+      if (x === null || y === null) missing.push(field);
+      else if (normalize(x) !== normalize(y)) differences.push(field);
+    }
     if (a.lot === null || b.lot === null) missing.push("lot");
     if (a.ocid || b.ocid) {
       // A call-off can have its own reference and delivery area. Keep both
@@ -85,10 +85,11 @@ function compare(left: Report, right: Report) {
       if (a.lot && b.lot && a.lot !== b.lot) differences.push("lot");
       if (!a.ocid || !b.ocid) missing.push("ocid");
       else if (a.ocid !== b.ocid) differences.push("ocid");
-      if (!missing.length) match = a.ocid === b.ocid && a.lot === b.lot;
+      if (a.ocid && b.ocid && a.lot && b.lot)
+        match = a.ocid === b.ocid && a.lot === b.lot;
     } else if (a.lot && b.lot) {
       if (normalize(a.lot) !== normalize(b.lot)) differences.push("lot");
-      match = !differences.length;
+      if (!missing.length) match = !differences.length;
     }
   } else if (a.type === "funding" && b.type === "funding") {
     const one = { ...a, amount: decimal(a.amount) },
