@@ -175,6 +175,65 @@ type Filter = {
   history?: boolean;
 };
 
+function disputedFields(row: Revision) {
+  const refuted = row.evidence
+    .filter((e) => e.stance === "refute")
+    .flatMap((e) => e.fields);
+  return [...new Set(refuted)].sort();
+}
+
+// A single statement reads the version inventory and the unfiltered rows
+// from one SQLite snapshot. Never build this envelope from query results.
+export function exportHistory(db: DatabaseSync) {
+  const records = db.prepare(`SELECT id, version, body, available,
+    max(version) OVER (PARTITION BY id) AS head,
+    count(*) OVER (PARTITION BY id) AS total
+    FROM company_events_v1 ORDER BY id, version`);
+  const heads: [string, number][] = [];
+  const results = [];
+  for (const r of records.iterate()) {
+    const body = String(r.body);
+    const row = revision.parse(JSON.parse(body));
+    const at = availability(row);
+    if (
+      r.head !== r.total ||
+      r.id !== row.id ||
+      r.version !== row.version ||
+      r.available !== at
+    )
+      throw Error("inconsistent claim history");
+    if (row.version === r.head) heads.push([row.id, row.version]);
+    // Fixed ASCII keys in ascending order, including nested evidence.
+    // The consumer hashes compact UTF-8 JSON with recursively sorted keys.
+    results.push({
+      available: at === null ? null : new Date(at).toISOString(),
+      disputed_fields: disputedFields(row),
+      effective: row.effective,
+      evidence: row.evidence.map((e) => ({
+        first_seen: e.first_seen,
+        publication_precision: e.publication_precision,
+        published: e.published,
+        source_sha256: e.source_sha256 ?? null,
+      })),
+      id: row.id,
+      issuer: row.issuer,
+      sha256: digest(body),
+      version: row.version,
+    });
+  }
+  return {
+    schema: "company-events.history.v1",
+    scope: "all_versions",
+    as_of: null,
+    manifest: {
+      row_count: results.length,
+      heads,
+      sha256: digest(JSON.stringify(results)),
+    },
+    results,
+  };
+}
+
 export function queryClaims(db: DatabaseSync, filter: Filter = {}) {
   const cutoff =
     filter.asOf === undefined ? null : Date.parse(stamp.parse(filter.asOf));
@@ -215,9 +274,6 @@ export function queryClaims(db: DatabaseSync, filter: Filter = {}) {
       ].some((s) => s && normalize(s).includes(query))
     )
       continue;
-    const refuted = row.evidence
-      .filter((e) => e.stance === "refute")
-      .flatMap((e) => e.fields);
     results.push({
       ...row,
       sha256: digest(body),
@@ -225,7 +281,7 @@ export function queryClaims(db: DatabaseSync, filter: Filter = {}) {
         r.available === null
           ? null
           : new Date(Number(r.available)).toISOString(),
-      disputed_fields: [...new Set(refuted)].sort(),
+      disputed_fields: disputedFields(row),
       evidence: row.evidence.map((e) => ({
         ...e,
         excerpt_sha256: digest(e.excerpt),

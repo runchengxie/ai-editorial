@@ -38,6 +38,21 @@ node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping
 node "$script" --store "$dir/events.sqlite" --id demo-01 --history
 ```
 
+## 导出完整研究历史
+
+请使用专用库，先确认**库内所有版本**都获准用于这项研究。`--history` 只用于本地查询。按关键词或主体筛选可能漏掉最后一次更正，即使留下的版本号连续也看不出来。将完整历史写入新的私有文件，再由 [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md) 设置研究截止时间。
+
+```sh
+(umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-history > "$dir/history.json")
+```
+
+示例会导出 `demo-01` 的一个版本。命令仅接受 `--store` 和 `--export-history`，从同一份 SQLite 快照读取全部版本，保留缺时间的记录。`company-events.history.v1` 固定使用 `scope=all_versions` 和 `as_of=null`。
+
+- `results` 按编号的 ASCII 顺序和版本号数值升序排列。每行含主体编号、版本摘要、生效及可用时间、争议字段，以及逐条依据的时间、精度和可选原件摘要。原文、网址、笔记和主张正文留在工作台。编号和摘要仍可能关联到私有资料。
+- `manifest.row_count` 统计版本行数。`manifest.heads` 按相同的编号顺序列出 `[编号, 末版号]`。`manifest.sha256` 对结果数组的紧凑 UTF-8 JSON 计算摘要，各层对象的键升序排列，数组顺序保持不变。每行的 `sha256` 单独标识库中的完整版本。
+
+冻结研究样本时另存清单。摘要能发现意外改动，无法证明导出者身份、发现从未入库的材料或确认授权。工作台的截止时间包含该时刻。研究端要求开盘晚于资料可用时间，且早于研究截止时间。
+
 ## 核对和更正
 
 - 每次导入一份 UTF-8 JSON 文件（最多 2 MiB，含 1 至 1,000 条完整版本）。人工为每条主张指定稳定编号。投产表态、送样、量产系统交付分别编号。编号、主体代码和类型以 ASCII 字母或数字开头，允许字母、数字和 `._:-`，最多 128 字符。E1 暂不按名称匹配公司或统计独立来源。

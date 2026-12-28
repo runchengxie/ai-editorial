@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { appendClaims, queryClaims } from "../backend/company-events.ts";
+import {
+  appendClaims,
+  exportHistory,
+  queryClaims,
+} from "../backend/company-events.ts";
 import { readSnapshot } from "./research-search.ts";
 
 async function run() {
@@ -14,14 +18,22 @@ async function run() {
       kind: { type: "string" },
       query: { type: "string" },
       history: { type: "boolean" },
+      "export-history": { type: "boolean" },
       "as-of": { type: "string" },
     },
   });
-  const { store, import: file, "as-of": asOf, ...filters } = values;
+  const {
+    store,
+    import: file,
+    "as-of": asOf,
+    "export-history": all,
+    ...filters
+  } = values;
   if (positionals.length || !store || !store.endsWith(".sqlite"))
     throw Error("store");
+  if ((file !== undefined || all) && Object.keys(values).length !== 2)
+    throw Error("unexpected filter");
   if (file !== undefined) {
-    if (Object.keys(values).length !== 2) throw Error("unexpected filter");
     const { bytes } = await readSnapshot(file);
     const input = JSON.parse(
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
@@ -35,6 +47,7 @@ async function run() {
   }
   const db = new DatabaseSync(store, { readOnly: true });
   try {
+    if (all) return exportHistory(db);
     return queryClaims(db, { ...filters, asOf });
   } finally {
     db.close();
@@ -48,7 +61,7 @@ if (import.meta.main) {
   } catch {
     // Validation errors can include private source content and paths.
     console.error(
-      "Check --store FILE.sqlite, --import BATCH.json or query filters, permissions and version order. See docs/company-events.md.",
+      "Check --store FILE.sqlite with --import BATCH.json, --export-history alone or query filters, permissions and version order. See docs/company-events.md.",
     );
     process.exitCode = 1;
   }

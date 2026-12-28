@@ -38,6 +38,21 @@ node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping
 node "$script" --store "$dir/events.sqlite" --id demo-01 --history
 ```
 
+## Export a complete research history
+
+Only use a dedicated store whose **entire** history is approved for the study. `--history` is a private query. A keyword or issuer filter can drop the last correction even if the remaining versions have no gaps. Export to a fresh private file, then apply the research cutoff in [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.md).
+
+```sh
+(umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-history > "$dir/history.json")
+```
+
+The example exports one version of `demo-01`. The command accepts only `--store` and `--export-history`. It reads one SQLite snapshot, including records with missing times. The `company-events.history.v1` envelope has `scope=all_versions`, `as_of=null` and these fields.
+
+- `results` lists all versions by ASCII ID then numeric version. Each row includes the issuer ID, version digest, effective and available times, disputed fields and the timing, precision and optional file digest of each citation. Source text, URLs, notes and claim wording stay in the ledger. IDs and digests can still identify private material.
+- `manifest.row_count` counts versions. `manifest.heads` lists `[id, last_version]` in the same ID order. `manifest.sha256` hashes compact UTF-8 JSON of the results array with recursively sorted object keys and unchanged array order. Each row's `sha256` separately identifies the full private version.
+
+Retain the manifest independently when freezing a study. A checksum detects accidental changes. It cannot establish who exported the data, what never reached this store or whether use is permitted. The workbench includes records at its cutoff. The study requires a strictly later open before its own cutoff.
+
 ## Review and corrections
 
 - Import one UTF-8 JSON file (≤2 MiB, 1–1,000 snapshots). Assign each claim a persistent ID. Use separate IDs for production statements, sample shipments and production-system deliveries. IDs, issuers and kinds start with an ASCII letter or digit and allow letters, digits and `._:-` up to 128 characters. Matching by name or counting independent sources is outside E1.

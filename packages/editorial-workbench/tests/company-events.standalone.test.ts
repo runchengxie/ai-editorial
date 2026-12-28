@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { appendClaims, queryClaims } from "../backend/company-events.ts";
@@ -167,7 +168,7 @@ test("unknown availability stays readable but never enters a historical sample",
   }
 });
 
-test("CLI persists snapshots across runs and keeps errors private", (t) => {
+function temporaryLedger(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "company-events-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = join(dir, "batch.json");
@@ -183,6 +184,11 @@ test("CLI persists snapshots across runs and keeps errors private", (t) => {
       ],
       { encoding: "utf8" },
     );
+  return { dir, file, store, run };
+}
+
+test("CLI persists snapshots across runs and keeps errors private", (t) => {
+  const { dir, file, store, run } = temporaryLedger(t);
   assert.notEqual(run().status, 0);
   assert.equal(existsSync(store), false);
   writeFileSync(file, JSON.stringify(packet(row, correction)));
@@ -200,6 +206,106 @@ test("CLI persists snapshots across runs and keeps errors private", (t) => {
     false,
   );
   assert.equal(JSON.parse(run("--id", row.id).stdout).results[0].version, 2);
+});
+
+test("research history is complete, private and cannot be combined with queries", (t) => {
+  const { file, store, run } = temporaryLedger(t);
+  const other = {
+    ...row,
+    id: "b",
+    evidence: [{ ...proof, source_sha256: "c".repeat(64), first_seen: null }],
+  };
+  writeFileSync(file, JSON.stringify(packet(other, row, correction)));
+  assert.equal(run("--import", file).status, 0);
+  const partial = JSON.parse(run("--history", "--query", row.note).stdout);
+  assert.equal(partial.schema, "company-events.result.v1");
+  assert.deepEqual(
+    partial.results.map((r: typeof row) => r.version),
+    [1, 1],
+  );
+  const full = run("--export-history");
+  assert.equal(full.status, 0, full.stderr);
+  const history = JSON.parse(full.stdout);
+  assert.equal(history.schema, "company-events.history.v1");
+  assert.equal(history.scope, "all_versions");
+  assert.equal(history.as_of, null);
+  assert.deepEqual(history.manifest, {
+    row_count: 3,
+    heads: [
+      [row.id, 2],
+      ["b", 1],
+    ],
+    sha256: createHash("sha256")
+      .update(JSON.stringify(history.results))
+      .digest("hex"),
+  });
+  assert.deepEqual(
+    history.results.map((r: typeof row) => [r.id, r.version]),
+    [
+      [row.id, 1],
+      [row.id, 2],
+      ["b", 1],
+    ],
+  );
+  const [original, revised, missing] = history.results;
+  for (const item of history.results) {
+    assert.deepEqual(Object.keys(item), [
+      "available",
+      "disputed_fields",
+      "effective",
+      "evidence",
+      "id",
+      "issuer",
+      "sha256",
+      "version",
+    ]);
+    for (const e of item.evidence)
+      assert.deepEqual(Object.keys(e), [
+        "first_seen",
+        "publication_precision",
+        "published",
+        "source_sha256",
+      ]);
+  }
+  assert.equal(original.sha256, partial.results[0].sha256);
+  assert.deepEqual(revised.disputed_fields, ["assertion"]);
+  assert.equal(revised.available, "2026-03-02T02:00:00.000Z");
+  assert.equal(missing.available, null);
+  assert.deepEqual(missing.evidence, [
+    {
+      first_seen: null,
+      publication_precision: "timestamp",
+      published: proof.published,
+      source_sha256: "c".repeat(64),
+    },
+  ]);
+  for (const value of [
+    row.note,
+    row.assertion,
+    proof.source,
+    proof.location,
+    counter.excerpt,
+    proof.quote,
+  ])
+    assert.equal(full.stdout.includes(value), false);
+  assert.equal(run("--export-history").stdout, full.stdout);
+  for (const opts of [
+    ["--id", row.id],
+    ["--issuer", "A"],
+    ["--kind", row.kind],
+    ["--query", row.note],
+    ["--as-of", first],
+    ["--history"],
+    ["--import", file],
+  ]) {
+    const bad = run("--export-history", ...opts);
+    assert.notEqual(bad.status, 0);
+    assert.equal(bad.stdout, "");
+  }
+  const db = new DatabaseSync(store);
+  db.exec("DELETE FROM company_events_v1 WHERE version=1");
+  db.close();
+  assert.notEqual(run("--export-history").status, 0);
 });
 
 test("a shared issuer and product do not merge distinct disclosure stages", (t) => {
