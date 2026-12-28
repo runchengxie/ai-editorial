@@ -23,6 +23,8 @@ In `research-search.v1`, identical files appear once by SHA-256. Within the filt
 
 ## Where each tool fits
 
+After reviewing a hit, use `/admin/company-evidence` with a [private review export](company-events.md). The cutoffs answer different questions. Search checks when a document was observed. The event ledger waits for the revision and every cited source, including counterevidence.
+
 [Bilibili Research](https://github.com/runchengxie/bilibili-research/tree/bc840d2baf2ed475d9c29a1f1505c9cb80dfa3d1) remains an independent producer of media evidence. Its optional file export lets the workbench consume subtitles, speech transcripts and frame text without a platform session. Other producers can supply normalized social posts. Research Desk handles cross-source checks. The AI news publication keeps its existing scope.
 
 Record reviewed excerpts in [company events](company-events.md) with support and counterevidence for each field. Append corrections and retain the original files separately. Use the [local filing index and source review](disclosures.md) for entity checks. Before a [historical study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.md), verify the original receipt and exchange calendar. Search hits alone cannot establish timely availability.

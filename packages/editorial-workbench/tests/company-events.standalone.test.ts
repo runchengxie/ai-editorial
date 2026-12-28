@@ -7,7 +7,15 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { appendClaims, queryClaims } from "../backend/company-events.ts";
+import {
+  appendClaims,
+  exportHistory,
+  exportReview,
+  queryClaims,
+} from "../backend/company-events.ts";
+import { parseReview, visibleClaims } from "../web/review-data.ts";
+import { exampleClaims, exampleReview } from "../web/review-example.ts";
+import { maxReviewRows } from "../shared/claims.ts";
 
 const first = "2026-03-01T10:00:00+08:00";
 const later = "2026-03-02T02:00:00Z";
@@ -54,6 +62,105 @@ const correction = {
 const packet = (...claims: unknown[]) => ({
   schema: "company-events.v1",
   claims,
+});
+
+test("the fictional preview uses an actual export and keeps incomplete records out of replay", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  appendClaims(db, packet(...exampleClaims));
+  assert.deepEqual(exportReview(db), exampleReview);
+  const example = await parseReview(exampleReview);
+  assert.equal(visibleClaims(example.versions, {}).length, 2);
+  assert.equal(visibleClaims(example.versions, { asOf: first }).length, 1);
+});
+
+test("local review matches the ledger cutoffs, filters after corrections and checks the full export", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  appendClaims(
+    db,
+    packet(
+      row,
+      { ...correction, issuer: "B", kind: "correction" },
+      { ...row, id: "undated", evidence: [{ ...proof, first_seen: null }] },
+    ),
+  );
+  const snapshot = exportReview(db);
+  const history = exportHistory(db);
+  assert.equal(snapshot.history_sha256, history.manifest.sha256);
+  const parsed = await parseReview(snapshot);
+  assert.deepEqual(
+    parsed.versions.map((v) => v.sha256),
+    history.results.map((v) => v.sha256),
+  );
+  for (const asOf of [undefined, "2026-03-01T01:59:59Z", first, later]) {
+    const visible = visibleClaims(parsed.versions, { asOf });
+    const expected = queryClaims(db, { asOf }).results;
+    assert.deepEqual(
+      visible.map(({ current }) => current.sha256).sort(),
+      expected.map((v) => v.sha256).sort(),
+    );
+  }
+  const before = visibleClaims(parsed.versions, { asOf: first })[0]!;
+  assert.equal(before.versions.length, 1);
+  assert.deepEqual(before.current.disputed_fields, []);
+  assert.equal(
+    visibleClaims(parsed.versions, { asOf: first, query: "customer" }).length,
+    0,
+  );
+  assert.equal(
+    visibleClaims(parsed.versions, { asOf: later, issuer: "A" }).length,
+    0,
+  );
+  assert.equal(
+    visibleClaims(parsed.versions, { asOf: later, query: row.note }).length,
+    0,
+  );
+  const [now] = visibleClaims(parsed.versions, {
+    asOf: later,
+    query: "NO  UNITS",
+  });
+  assert.deepEqual(now!.current.disputed_fields, ["assertion"]);
+  assert.equal(now!.versions.length, 2);
+  assert.throws(() =>
+    visibleClaims(parsed.versions, { asOf: "2026-02-30T00:00:00Z" }),
+  );
+  for (const bad of [
+    history,
+    packet(row),
+    queryClaims(db),
+    { ...snapshot, claims: snapshot.claims.slice(1) },
+    { ...snapshot, claims: snapshot.claims.slice(0, 1) },
+    { ...snapshot, claims: [...snapshot.claims].reverse() },
+    {
+      ...snapshot,
+      claims: [{ ...row, note: "altered" }, ...snapshot.claims.slice(1)],
+    },
+  ])
+    await assert.rejects(parseReview(bad));
+});
+
+test("review limits never truncate the research export", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const rows = Array.from({ length: maxReviewRows + 1 }, (_, i) => ({
+    ...row,
+    id: "count-" + i,
+  }));
+  for (let i = 0; i < rows.length; i += 500)
+    appendClaims(db, packet(...rows.slice(i, i + 500)));
+  assert.throws(() => exportReview(db), /oversized/);
+  assert.equal(exportHistory(db).results.length, rows.length);
+  await assert.rejects(parseReview({ ...exampleReview, claims: rows }));
+  const large = new DatabaseSync(":memory:");
+  t.after(() => large.close());
+  const multiByte = "数".repeat(20000);
+  appendClaims(
+    large,
+    packet(...rows.slice(0, 150).map((r) => ({ ...r, note: multiByte }))),
+  );
+  assert.throws(() => exportReview(large), /oversized/);
+  assert.equal(exportHistory(large).results.length, 150);
 });
 
 test("replay gates the entire version on all sources and effective time", (t) => {
@@ -289,6 +396,14 @@ test("research history is complete, private and cannot be combined with queries"
   ])
     assert.equal(full.stdout.includes(value), false);
   assert.equal(run("--export-history").stdout, full.stdout);
+  const review = run("--export-review");
+  assert.equal(review.status, 0, review.stderr);
+  const local = JSON.parse(review.stdout);
+  assert.equal(local.schema, "company-events.review.v1");
+  assert.equal(local.history_sha256, history.manifest.sha256);
+  assert.equal(local.claims[1].note, correction.note);
+  assert.equal(local.claims.length, 3);
+  assert.notEqual(run("--export-review", "--export-history").status, 0);
   for (const opts of [
     ["--id", row.id],
     ["--issuer", "A"],
@@ -301,11 +416,15 @@ test("research history is complete, private and cannot be combined with queries"
     const bad = run("--export-history", ...opts);
     assert.notEqual(bad.status, 0);
     assert.equal(bad.stdout, "");
+    const mixed = run("--export-review", ...opts);
+    assert.notEqual(mixed.status, 0);
+    assert.equal(mixed.stdout, "");
   }
   const db = new DatabaseSync(store);
   db.exec("DELETE FROM company_events_v1 WHERE version=1");
   db.close();
   assert.notEqual(run("--export-history").status, 0);
+  assert.notEqual(run("--export-review").status, 0);
 });
 
 test("a shared issuer and product do not merge distinct disclosure stages", (t) => {

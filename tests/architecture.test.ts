@@ -134,6 +134,7 @@ const APP_ADAPTERS: Record<string, string[]> = {
   "packages/editorial-workbench/web/shared.tsx": ["apps/web/app/lib/browser-storage.ts", "apps/web/app/lib/link.tsx"],
   "packages/editorial-workbench/web.tsx": ["apps/web/app/modules.ts"],
   "packages/editorial-workbench/web/board.tsx": ["apps/web/app/lib/admin.server.ts"],
+  "packages/editorial-workbench/web/review.tsx": ["apps/web/app/lib/admin.server.ts"],
   "packages/editorial-workbench/web/topic.tsx": ["apps/web/app/lib/admin.server.ts"],
   "packages/editorial-workbench/api/routes.ts": ["apps/api/src/routes/admin-auth.ts"],
 };

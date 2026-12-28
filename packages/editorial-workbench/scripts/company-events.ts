@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import {
   appendClaims,
   exportHistory,
+  exportReview,
   queryClaims,
 } from "../backend/company-events.ts";
 import { readSnapshot } from "./research-search.ts";
@@ -19,6 +20,7 @@ async function run() {
       query: { type: "string" },
       history: { type: "boolean" },
       "export-history": { type: "boolean" },
+      "export-review": { type: "boolean" },
       "as-of": { type: "string" },
     },
   });
@@ -27,11 +29,12 @@ async function run() {
     import: file,
     "as-of": asOf,
     "export-history": all,
+    "export-review": review,
     ...filters
   } = values;
   if (positionals.length || !store || !store.endsWith(".sqlite"))
     throw Error("store");
-  if ((file !== undefined || all) && Object.keys(values).length !== 2)
+  if ((file !== undefined || all || review) && Object.keys(values).length !== 2)
     throw Error("unexpected filter");
   if (file !== undefined) {
     const { bytes } = await readSnapshot(file);
@@ -48,6 +51,7 @@ async function run() {
   const db = new DatabaseSync(store, { readOnly: true });
   try {
     if (all) return exportHistory(db);
+    if (review) return exportReview(db);
     return queryClaims(db, { ...filters, asOf });
   } finally {
     db.close();
@@ -61,7 +65,7 @@ if (import.meta.main) {
   } catch {
     // Validation errors can include private source content and paths.
     console.error(
-      "Check --store FILE.sqlite with --import BATCH.json, --export-history alone or query filters, permissions and version order. See docs/company-events.md.",
+      "Check --store FILE.sqlite with --import BATCH.json, --export-history, --export-review or query filters. Check permissions, size and version order. See docs/company-events.md.",
     );
     process.exitCode = 1;
   }

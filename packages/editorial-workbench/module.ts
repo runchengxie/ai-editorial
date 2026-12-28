@@ -4,6 +4,7 @@ export default defineModule({
   name: "editorial-workbench",
   pages: [
     { path: "editorial", file: "web/board.tsx", admin: true, nav: en.nav },
+    { path: "company-evidence", file: "web/review.tsx", admin: true, nav: en.evidenceNav },
     {
       path: "editorial/:id",
       file: "web/topic.tsx",

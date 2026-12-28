@@ -18,6 +18,7 @@ Scheduled generation/publication is paused; see [manual collection, generation a
 
 - [Compare local source material](docs/local-materials.md) with timestamps and frame text before adding an excerpt to private notes.
 - [Search local exports](docs/research-search.md) by phrase, platform and observation time for financial and industry research.
+- [Review company evidence](docs/company-events.md) by field and compare corrections at a historical cutoff in the private workbench.
 - [Article daily/weekly magazine](docs/magazine.md): local Codex generation, evidence, quota receipts and publication.
 - [Free source catalog](docs/editorial-sources.md): 86 configured sources (81 enabled), core/optional selection and cost controls.
 - [Local setup](docs/editorial-setup.md): Node.js, PostgreSQL, disabled external actions and local validation.

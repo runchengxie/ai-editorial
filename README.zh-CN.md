@@ -20,6 +20,7 @@ Research Desk 是用于投研资料检索与核验的内部工作台。可对照
 
 - [对照本地素材](docs/local-materials.zh-CN.md)，按时间码查阅字幕、语音转写与画面文字，把所选摘录加入内部备注。
 - [检索本地资料](docs/research-search.zh-CN.md)，按关键词、平台和首次记录时间筛选财经与产业研究线索。
+- 在内部采编台[审阅企业证据](docs/company-events.zh-CN.md)，按字段对照原文和反证，查看指定时刻已知的更正。
 - [文章式日报与周报](docs/magazine.zh-CN.md)，本机 Codex 生成、证据、额度回执和自动发布。
 - [免费信源目录](docs/editorial-sources.zh-CN.md)，86 个来源（81 个启用）、默认与备选清单、成本控制。
 - [本地运行](docs/editorial-setup.zh-CN.md)，Node.js、PostgreSQL、关闭外部操作及本地验证。

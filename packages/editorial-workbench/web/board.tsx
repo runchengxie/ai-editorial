@@ -68,7 +68,12 @@ export default function Board({
           <h1 className="text-2xl font-semibold">{t("boardTitle")}</h1>
           <p className="mt-2 text-sm text-ink-3">{t("intro")}</p>
         </div>
-        <Language {...{ locale, choose, t }} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Link className={button} to="/admin/company-evidence">
+            {t("evidenceTitle")}
+          </Link>
+          <Language {...{ locale, choose, t }} />
+        </div>
       </header>
       <section className={panel}>
         <h2 className="mb-4 font-semibold">{t("sourceSearch")}</h2>

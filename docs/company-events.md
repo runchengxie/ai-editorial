@@ -38,6 +38,22 @@ node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping
 node "$script" --store "$dir/events.sqlite" --id demo-01 --history
 ```
 
+## Review evidence in the workbench
+
+Open `/admin/company-evidence` from the [internal workbench](editorial-setup.md) as an administrator on localhost or trusted HTTPS. Choose **View the example** to inspect a fictional shipment. At `2026-02-03` the supplier reports a production-system shipment. At `2026-02-04T14:00:00Z` a customer record changes the classification to samples. Select **Event type** to see the conflicting descriptions. Select the earlier version to inspect its own evidence.
+
+Export a dedicated ledger approved for local review. The file contains every version, including excerpts and private notes. Keep it outside Git and out of publication and study directories.
+
+```sh
+(umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-review > "$dir/review.json")
+```
+
+Open the private JSON file. The browser checks the format, version sequence and digest before display. A `company-events.review.v1` file can contain up to 2,000 versions and 8 MiB. Larger ledgers remain queryable with the CLI. The page sends no records, filenames or searches to a server and saves no evidence in browser storage. Clear the review or close the page when finished. The file remains on disk.
+
+Leave the cutoff blank to include incomplete times. A date means midnight UTC. A timestamp needs `Z` or an offset. The cutoff is inclusive. Search and filters use the last visible version of each claim. Older versions, previous values and counts also respect the cutoff. A missing time excludes that version. A day-end proxy is labelled separately.
+
+Compare the history fingerprint (`history_sha256`) with `manifest.sha256` from the research export of the same ledger state. A match checks that the versions agree. It cannot establish source authenticity, receipt time or study eligibility. Append corrections through the CLI and reopen a fresh export.
+
 ## Export a complete research history
 
 Only use a dedicated store whose **entire** history is approved for the study. `--history` is a private query. A keyword or issuer filter can drop the last correction even if the remaining versions have no gaps. Export to a fresh private file, then apply the research cutoff in [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.md).

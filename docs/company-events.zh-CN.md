@@ -38,6 +38,22 @@ node "$script" --store "$dir/events.sqlite" --issuer ACME --kind sample_shipping
 node "$script" --store "$dir/events.sqlite" --id demo-01 --history
 ```
 
+## 在采编台审阅证据
+
+用管理员身份从[内部采编台](editorial-setup.zh-CN.md)打开 `/admin/company-evidence`。使用本机地址或可信的 HTTPS 站点。选择“查看示例”可以复查一笔模拟交付。截至 `2026-02-03`，供应商称已经交付量产系统。到 `2026-02-04T14:00:00Z`，客户记录表明收到的是样品。选择“事件类型”可对照双方说法，切换到上一版可查看当时的依据。
+
+请确认整个专用事件库都允许本地审阅。导出文件包含所有版本、摘录和内部备注。请保存在 Git 仓库、发布目录和研究输入目录之外。
+
+```sh
+(umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-review > "$dir/review.json")
+```
+
+选择“打开审阅文件”。浏览器会先校验格式、版本顺序和历史摘要。每份 `company-events.review.v1` 文件最多包含 2,000 个版本，大小不超过 8 MiB。超过限制的事件库仍可用命令行查询。页面不会把记录、文件名或查询内容发给服务器，也不会将证据写入浏览器存储。清空审阅或关闭页面后，磁盘上的文件仍然保留。
+
+截止时间留空时可查看时间不全的记录。单填日期按 UTC 零点计算，指定时刻需带 `Z` 或时区偏移，包含截止时刻。检索和筛选以每条主张在当时可见的最后一个版本为准。历史版本、上版内容和计数也受截止时间约束。缺时间的版本不参与重放，使用日末估计值的版本会单独标明。
+
+将历史摘要 `history_sha256` 与同一状态下导出的研究文件中的 `manifest.sha256` 对照。两者一致只能确认版本相同。原件真实性、实际收取时间和入样资格仍需另行核验。更正时用命令行追加版本，再导出新文件打开。
+
 ## 导出完整研究历史
 
 请使用专用库，先确认**库内所有版本**都获准用于这项研究。`--history` 只用于本地查询。按关键词或主体筛选可能漏掉最后一次更正，即使留下的版本号连续也看不出来。将完整历史写入新的私有文件，再由 [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md) 设置研究截止时间。

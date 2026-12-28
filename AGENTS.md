@@ -18,6 +18,8 @@ CI also checks migration safety, built-site smoke/MCP behavior. Use Chromium and
 
 The workbench owns the private [claim history](docs/company-events.md) and [filing catalog](docs/disclosures.md) formats. For changes to either exchange, run the offline handoff tests in an authorized quant-alternative-data checkout with `RESEARCH_DESK_CHECKOUT` pointing at this checkout. Record the tested pair of commits in the PR. Keep archived filings, research panels and outcomes outside this repository.
 
+The administrator's company evidence page reads `company-events.review.v1` only in the browser. Keep excerpts and notes out of HTTP requests, browser storage, research exports and published pages. Preserve the common history digest and test cutoff parity with the SQLite ledger in the standalone and web suites.
+
 ## Stable safety and architecture rules
 
 - The dynamic web frontend reaches the backend over HTTP only. Dynamic public outlets read through `packages/backend/src/publication/`; the magazine has a separate sanitized, versioned public projection. Validate provider and consumer together when changing either contract.
