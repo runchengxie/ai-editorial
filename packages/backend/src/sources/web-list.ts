@@ -1,9 +1,9 @@
 // Web list pages: HTML with selectors, Markdown through Jina Reader, and dated changelog sections.
 import * as cheerio from "cheerio";
 import { marked } from "marked";
-import { guardedFetch, languageHeaders, requireOk } from "../lib/http-fetch.ts";
+import { languageHeaders, requireOk } from "../lib/http-fetch.ts";
 import { contentDocument, UnavailablePageError } from "../lib/page-content.ts";
-import { fetchConditionalListing, fetchListing, type ListingRead, type ListingValidator } from "./listing-fetch.ts";
+import { fetchConditionalListing, fetchListing, fetchListingResource, type ListingRead, type ListingValidator } from "./listing-fetch.ts";
 import { identityKeyForUrl, normalizeUrl } from "../lib/url.ts";
 import { collapseWhitespace, stripTags } from "../lib/text.ts";
 import { isSignInRedirect, isSignInUrl, pagePublicationDate, pageRules, readableDocument, type ExtractedBody } from "../content/readable.ts";
@@ -299,7 +299,7 @@ function fromMarkdownChangelog(markdown: string, base: string, source: SourceRow
 }
 
 async function fetchScript(url: string): Promise<string> {
-  return requireOk(await guardedFetch(url, { timeoutMs: 25_000 }), url).text();
+  return requireOk(await fetchListingResource(url, { timeoutMs: 25_000 }), url).text();
 }
 
 /** A double-quoted string literal in minified script. */
@@ -418,7 +418,7 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
   if ((need.date && !dateInJina) || (need.title && !titleInJina) || need.summary) {
     // The rules read a page's head and byline. A page past the size limit (a long paper with inline
     // figures) is read up to it rather than failing on every run; a body cut there is not kept.
-    const res = requireOk(await guardedFetch(url, { headers: languageHeaders(source.config.acceptLanguage), timeoutMs: 20_000, truncate: true }), "detail");
+    const res = requireOk(await fetchListingResource(url, { headers: languageHeaders(source.config.acceptLanguage), timeoutMs: 20_000, truncate: true }), "detail");
     // A sign-in form is no detail page: its title, date and text are not the post's.
     if (isSignInRedirect(url, res.url)) throw new UnavailablePageError("redirected to a sign-in form");
     html = res.text();

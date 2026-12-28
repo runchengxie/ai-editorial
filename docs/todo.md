@@ -10,6 +10,8 @@ Start with the [offline evidence checks](disclosures.md). The five Blackwell sum
 
 ## Current scope
 
+- [x] [Check listing rate limits offline](source-policy.md) across redirects, queued requests and HTML metadata. Honor refusal headers before reading the body. Cross-process quotas and automatic robots checks remain open. Collection stays paused.
+
 - [x] [Review company evidence](company-events.md) in the private workbench. Compare visible versions by field, inspect counterevidence and match the history digest to the study input. The browser keeps excerpts and notes local.
 
 - [x] [Export every claim version](company-events.md) for the independent event study. A filtered query can omit a correction. [One filing with two securities](disclosures.md) now counts once. The filing archive owns receipts. The workbench owns claims and counterevidence. Research keeps the sample, calendar and outcomes separate.

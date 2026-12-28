@@ -135,6 +135,47 @@ test("a 403 without a reset pauses other releases, even without a rate-limit cla
   assert.equal((await fetchListing(github + "/later")).status, 200);
 });
 
+test("a redirect into the API queues behind a direct read and sees its refusal", async () => {
+  const origin = "https://launcher.invalid";
+  const started = Promise.withResolvers<void>();
+  const redirect = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<string>();
+  api.intercept({ path: "/refusal" }).reply(429, () => {
+    started.resolve();
+    return reply.promise;
+  });
+  mock.get(origin).intercept({ path: "/releases" }).reply(302, () => {
+    redirect.resolve();
+    return "";
+  }, { headers: { location: github + "/target" } });
+  api.intercept({ path: "/target" }).reply(200, "after reset");
+  const direct = fetchListing(github + "/refusal");
+  await started.promise;
+  const held = assert.rejects(fetchListing(origin + "/releases"), /cooldown/);
+  await redirect.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  reply.resolve("slow down");
+  assert.equal((await direct).status, 429);
+  await held;
+  now += 60_000;
+  assert.equal((await fetchListing(github + "/target")).text(), "after reset");
+});
+
+test("consecutive GitHub hops release their slots and respect quota on the redirect itself", async () => {
+  api.intercept({ path: "/move" }).reply(301, "", { headers: { location: "/new" } });
+  api.intercept({ path: "/new" }).reply(200, "moved");
+  assert.equal((await fetchListing(github + "/move", { timeoutMs: 3000 })).text(), "moved");
+  api.intercept({ path: "/empty" }).reply(307, "", {
+    headers: { location: "/later", "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now / 1000 + 75) },
+  });
+  api.intercept({ path: "/later" }).reply(200, "recovered");
+  await assert.rejects(fetchListing(github + "/empty"), /cooldown/);
+  now += 74_999;
+  await assert.rejects(fetchListing(github + "/later"), /cooldown/);
+  now++;
+  assert.equal((await fetchListing(github + "/later")).text(), "recovered");
+});
+
 test("nonzero quota leaves reset inactive and a transport failure releases the queue", async () => {
   const headers = { "x-ratelimit-remaining": "1", "x-ratelimit-reset": String(now / 1000 + 90) };
   api.intercept({ path: "/unit" }).reply(200, "ok", { headers });

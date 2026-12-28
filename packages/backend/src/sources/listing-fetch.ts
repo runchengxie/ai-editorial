@@ -14,16 +14,16 @@ let githubRefusals = 0;
 
 // GitHub may return 403 or 429, or consume the last request on a successful read.
 // A reset is an absolute UTC epoch in seconds, unlike a numeric Retry-After.
-function holdListing(input: string, res: GuardedResponse): boolean {
-  const github = new URL(res.url).origin === GITHUB_API;
-  const exhausted = github && res.headers.get("x-ratelimit-remaining")?.trim() === "0";
-  const refused = github && (res.status === 403 || res.status === 429);
-  if (github && res.status < 400) githubRefusals = 0;
-  const value = res.status >= 400 ? res.headers.get("retry-after")?.trim() : undefined;
-  if (!exhausted && !refused && res.status !== 429 && !value) return false;
+function holdListing(initial: string, origin: string, status: number, headers: Headers, redirect: boolean): boolean {
+  const github = origin === GITHUB_API;
+  const exhausted = github && headers.get("x-ratelimit-remaining")?.trim() === "0";
+  const refused = github && (status === 403 || status === 429);
+  if (github && status < 400) githubRefusals = 0;
+  const value = status >= 400 || redirect ? headers.get("retry-after")?.trim() : undefined;
+  if (!exhausted && !refused && status !== 429 && value === undefined) return false;
   const now = Date.now();
   const until = value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? "");
-  const epoch = exhausted ? res.headers.get("x-ratelimit-reset")?.trim() : undefined;
+  const epoch = exhausted ? headers.get("x-ratelimit-reset")?.trim() : undefined;
   const reset = epoch && /^\d+$/.test(epoch) ? Number(epoch) * 1000 : 0;
   const directed = Math.max(Number.isFinite(until) ? until : 0, Number.isSafeInteger(reset) ? reset : 0);
   // Keep refusals terminal. If the server gives no usable delay, hold later
@@ -31,9 +31,8 @@ function holdListing(input: string, res: GuardedResponse): boolean {
   const backoff = refused ? 60_000 * 2 ** githubRefusals : 60_000;
   if (refused) githubRefusals = Math.min(githubRefusals + 1, 4);
   const end = directed > now ? directed : now + backoff;
-  for (const url of [input, res.url]) {
-    const origin = new URL(url).origin;
-    cooldowns.set(origin, Math.max(end, cooldowns.get(origin) ?? 0));
+  for (const host of [initial, origin]) {
+    cooldowns.set(host, Math.max(end, cooldowns.get(host) ?? 0));
   }
   return true;
 }
@@ -58,38 +57,64 @@ function transientResponse(input: string, res: GuardedResponse): boolean {
   return [500, 502, 503, 504].includes(res.status) || res.status === 404 && youtubeFeed(input) && youtubeFeed(res.url);
 }
 
-export async function fetchListing(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
-  const timeout = opts.timeoutMs ?? 20_000;
-  const deadline = Date.now() + timeout;
-  if (new URL(input).origin !== GITHUB_API) return requestListing(input, opts, deadline);
+function checkOrigin(origin: string) {
+  if ((cooldowns.get(origin) ?? 0) > Date.now()) throw Error("Listing origin in cooldown");
+  cooldowns.delete(origin);
+}
 
-  // All configured release feeds share one API origin. A timed-out waiter
-  // must neither send later nor let its successor overtake an in-flight read.
+// Serialize GitHub API hops, including redirects, under the existing HTTP deadline.
+// Release before the next hop so a redirect back to GitHub cannot wait on itself.
+async function reserveOrigin(origin: string, signal: AbortSignal) {
+  checkOrigin(origin);
+  if (origin !== GITHUB_API) return;
   const previous = githubQueue;
   const slot = Promise.withResolvers<void>();
   githubQueue = previous.then(() => slot.promise);
   try {
-    await withinDeadline(previous, AbortSignal.timeout(timeout));
-    return await requestListing(input, opts, deadline);
-  } finally {
+    await withinDeadline(previous, signal);
+    checkOrigin(origin);
+    return slot.resolve;
+  } catch (error) {
+    // An expired waiter must neither send later nor let a successor overtake the active read.
     slot.resolve();
+    throw error;
   }
 }
 
-async function requestListing(input: string, opts: GuardedFetchOptions, deadline: number): Promise<GuardedResponse> {
+function listingPolicy(origin: string) {
+  let refused = false;
+  return {
+    reserve: reserveOrigin,
+    check: checkOrigin,
+    hold(target: string, status: number, headers: Headers, redirect: boolean) {
+      const held = holdListing(origin, target, status, headers, redirect);
+      refused = held || status === 401 || status === 403;
+      return held;
+    },
+    get refused() { return refused; },
+  };
+}
+
+// Discovered script and metadata URLs get the same pauses, without retries or private feed access.
+export function fetchListingResource(input: string, opts: Pick<GuardedFetchOptions, "headers" | "timeoutMs" | "truncate">) {
+  return guardedFetch(input, { ...opts, privateFeedHost: false, ratePolicy: listingPolicy(new URL(input).origin) });
+}
+
+export async function fetchListing(input: string, opts: GuardedFetchOptions = {}): Promise<GuardedResponse> {
+  const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
   const repeatable = (opts.method ?? "GET").toUpperCase() === "GET" && opts.body === undefined;
   const origin = new URL(input).origin;
   const delay = 750 + Math.floor(Math.random() * 750);
   for (let attempt = 0; ; attempt++) {
-    if ((cooldowns.get(origin) ?? 0) > Date.now()) throw Error("Listing origin in cooldown");
-    cooldowns.delete(origin);
+    checkOrigin(origin);
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new DOMException("Listing deadline expired", "TimeoutError");
-    const canRetry = () => repeatable && attempt === 0 && deadline - Date.now() > delay;
+    const ratePolicy = listingPolicy(origin);
+    const canRetry = () => !ratePolicy.refused && repeatable && attempt === 0 && deadline - Date.now() > delay;
     try {
       // Listing addresses come from the source configuration, so a listed private feed host may serve them.
-      const res = await guardedFetch(input, { ...opts, privateFeedHost: true, timeoutMs: remaining });
-      if (holdListing(input, res) || !canRetry() || !transientResponse(input, res)) return res;
+      const res = await guardedFetch(input, { ...opts, privateFeedHost: true, timeoutMs: remaining, ratePolicy });
+      if (!canRetry() || !transientResponse(input, res)) return res;
     } catch (error) {
       if (!canRetry() || !transientTransport(error)) throw error;
     }

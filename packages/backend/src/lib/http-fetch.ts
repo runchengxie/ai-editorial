@@ -113,6 +113,12 @@ export interface GuardedFetchOptions {
   route?: EgressRoute;
   /** Revalidate work delayed behind other requests to this origin, before the first send only. */
   afterQueue?: () => Promise<void>;
+  /** Optional per-hop rate policy. It may delay or deny a request, never waive destination checks. */
+  ratePolicy?: {
+    reserve(origin: string, signal: AbortSignal): Promise<(() => void) | undefined>;
+    check(origin: string): void;
+    hold(origin: string, status: number, headers: Headers, redirect: boolean): boolean;
+  };
   /** Paid clients may classify a port/DNS failure only before any request to the provider started. */
   beforeSendError?: (error: unknown) => never;
   /**
@@ -294,7 +300,9 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       }
       throw error;
     });
+    let releasePolicy: (() => void) | undefined;
     try {
+      if (opts.ratePolicy) releasePolicy = await opts.ratePolicy.reserve(url.origin, signal);
       url = await check(url.href).catch((error: unknown) => {
         if (hop === 0 && opts.beforeSendError) opts.beforeSendError(error);
         throw error;
@@ -318,14 +326,18 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
         };
         return dispatch(options, handler);
       }) : agent;
-      const send = (dispatcher: Dispatcher | undefined) => undiciFetch(url, {
-        method,
-        headers: Object.fromEntries(headers),
-        body: requestBody,
-        redirect: "manual",
-        dispatcher: observe(dispatcher),
-        signal,
-      });
+      const send = (dispatcher: Dispatcher | undefined) => {
+        // Another feed can be refused while this one waits for DNS or a connection.
+        opts.ratePolicy?.check(url.origin);
+        return undiciFetch(url, {
+          method,
+          headers: Object.fromEntries(headers),
+          body: requestBody,
+          redirect: "manual",
+          dispatcher: observe(dispatcher),
+          signal,
+        });
+      };
       const res = await send(primary).catch(async (error: unknown) => {
         const cause = (error as { cause?: { code?: string } })?.cause;
         // Fetch itself can try a new connection after a response (421). The dispatcher records
@@ -344,9 +356,13 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
         if (hop === 0 && !requestStarted && opts.beforeSendError) opts.beforeSendError(error);
         throw error;
       });
-      if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get("location")) {
+      const redirect = [301, 302, 303, 307, 308].includes(res.status) && !!res.headers.get("location");
+      // Honor refusal headers even if reading the response later fails or exceeds the byte limit.
+      const held = opts.ratePolicy?.hold(url.origin, res.status, res.headers as unknown as Headers, redirect);
+      if (redirect) {
         // Release the connection even when the next URL is refused or the redirect limit is reached.
         await res.body?.cancel();
+        if (held) throw new Error("Redirect paused by origin cooldown");
         if (hop >= maxRedirects) throw new Error("Too many redirects");
         const next = new URL(res.headers.get("location")!, url);
         if (originBound && next.origin !== initialOrigin) throw new Error("Blocked cross-origin redirect for a protected request");
@@ -384,6 +400,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
         text: () => decodeBody(body, res.headers.get("content-type")),
       };
     } finally {
+      releasePolicy?.();
       release();
     }
   }

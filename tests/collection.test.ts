@@ -356,17 +356,28 @@ test("a detail page larger than the response limit is read once up to the limit,
   assert.equal(readsOf(), 3, "the page is not read again");
 });
 
-test('recoverable errors at the front cannot consume every later detail budget', async () => {
+test('recoverable errors at the front cannot consume every later detail budget', async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   for (const status of [404, 429, 503]) {
     const id = await detailSource(`retry-tail-${status}`, 'hot_signal');
     refuse = status;
     try {
-      for (let run = 0; run < 3; run++) await collectSource(id);
+      await collectSource(id);
+      if (status === 429) {
+        t.mock.timers.tick(59_999);
+        assert.match((await collectSource(id)).error ?? "", /cooldown/);
+        assert.equal(reads.get(`/detail/${id}-0`), 1);
+        assert.equal(reads.has(`/detail/${id}-1`), false, "the next page must wait for its origin");
+        t.mock.timers.tick(1);
+      }
+      await collectSource(id);
+      await collectSource(id);
       const dated = await sql`SELECT url FROM articles WHERE source_id=${id} AND published_at IS NOT NULL ORDER BY url`;
       assert.deepEqual(dated.map(r => r.url.slice(-2)), ['-1', '-2'], `${status}: later entries must be reached before retrying the first`);
       assert.equal(reads.get(`/detail/${id}-0`), 1);
       await collectSource(id);
       assert.equal(reads.get(`/detail/${id}-0`), 2, 'a transient error remains eligible for recovery');
+      if (status === 429) t.mock.timers.tick(60_000);
     } finally { refuse = 0; }
     await collectSource(id);
     assert.equal((await rows(id)).filter(r => r.published_at).length, 3, 'the failed entry still recovers');

@@ -6,9 +6,10 @@ import { after, mock, test } from "node:test";
 import timersPromises from "node:timers/promises";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
+import { setOriginConcurrencyLimit } from "@aihot/backend/lib/http-fetch";
 import { fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { fetchRss } from "@aihot/backend/sources/rss";
-import { fetchWebList } from "@aihot/backend/sources/web-list";
+import { fetchDetail, fetchWebList } from "@aihot/backend/sources/web-list";
 import { fetchJsonList } from "@aihot/backend/sources/json-list";
 import type { SourceRow } from "@aihot/backend/sources/types";
 
@@ -102,4 +103,86 @@ test("a Retry-After on a transient status stops the retry and holds other listin
   mockAgent.get(rate).intercept({path: "/feed"}).reply(429, "slow");
   assert.equal((await fetchListing(rate + "/feed")).status, 429);
   await assert.rejects(fetchListing(rate + "/feed"), /cooldown/);
+});
+
+test("a second feed cannot send through a redirect to a paused listing origin", async () => {
+  const paused = "https://paused.invalid";
+  const entry = "https://start.invalid";
+  const step = "https://step.invalid";
+  mockAgent.get(paused).intercept({ path: "/limit" }).reply(429, "later");
+  mockAgent.get(entry).intercept({ path: "/feed" }).reply(302, "", { headers: { location: step + "/next" } });
+  mockAgent.get(step).intercept({ path: "/next" }).reply(307, "", { headers: { location: paused + "/nested" } });
+  mockAgent.get(paused).intercept({ path: "/nested" }).reply(200, "too early");
+  assert.equal((await fetchListing(paused + "/limit")).status, 429);
+  await assert.rejects(fetchListing(entry + "/feed"), /cooldown/);
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/nested"));
+});
+
+test("a redirect carrying Retry-After must not trigger an immediate follow-up", async () => {
+  const site = "https://deferred.invalid";
+  mockAgent.get(site).intercept({ path: "/from" }).reply(302, "", {
+    headers: { location: "/postponed", "retry-after": "120" },
+  });
+  mockAgent.get(site).intercept({ path: "/postponed" }).reply(200, "too early");
+  await assert.rejects(fetchListing(site + "/from"), /cooldown/);
+  await assert.rejects(fetchListing(site + "/postponed"), /cooldown/);
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/postponed"));
+});
+
+test("a refusal with an oversized body still stops later listings", async () => {
+  const site = "https://size.invalid";
+  mockAgent.get(site).intercept({ path: "/limited" }).reply(429, "response too large");
+  mockAgent.get(site).intercept({ path: "/another" }).reply(200, "too early");
+  await assert.rejects(fetchListing(site + "/limited", { maxBytes: 1 }), /too large/);
+  await assert.rejects(fetchListing(site + "/another"), /cooldown/);
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/another"));
+});
+
+test("free metadata reads and list reads honor each other's pauses without extra retries", async () => {
+  const a = "https://metadata.invalid", b = "https://updates.invalid";
+  const detail = (site: string, path: string) => fetchDetail(site + path, source("web_list", {
+    url: site + "/news", detail: { publishedAtSelector: "time", publishedAtAuthoritative: true },
+  }), { date: true, title: false, summary: false });
+  mockAgent.get(a).intercept({ path: "/post" }).reply(429, "later");
+  mockAgent.get(a).intercept({ path: "/news" }).reply(200, "early");
+  await assert.rejects(detail(a, "/post"), /429/);
+  await assert.rejects(fetchListing(a + "/news"), /cooldown/);
+  mockAgent.get(b).intercept({ path: "/news" }).reply(503, "later", { headers: { "retry-after": "60" } });
+  mockAgent.get(b).intercept({ path: "/untouched" }).reply(200, "early");
+  assert.equal((await fetchListing(b + "/news")).status, 503);
+  await assert.rejects(detail(b, "/untouched"), /cooldown/);
+  const c = "https://single.invalid";
+  mockAgent.get(c).intercept({ path: "/once" }).reply(500, "temporary");
+  mockAgent.get(c).intercept({ path: "/once" }).reply(200, "must not retry");
+  await assert.rejects(detail(c, "/once"), /500/);
+  for (const path of ["/news", "/untouched", "/once"]) {
+    assert.ok(mockAgent.pendingInterceptors().some(i => i.path === path));
+  }
+});
+
+test("queued listings observe a hold before dispatch, even through a different entry point", async () => {
+  const site = "https://queued.invalid";
+  const entry = "https://entry.invalid";
+  const started = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<string>();
+  mockAgent.get(entry).intercept({ path: "/start" }).reply(302, "", { headers: { location: site + "/detail" } });
+  mockAgent.get(site).intercept({ path: "/detail" }).reply(503, () => {
+    started.resolve();
+    return reply.promise;
+  }, { headers: { "retry-after": "60" } });
+  mockAgent.get(site).intercept({ path: "/queued" }).reply(200, "too early");
+  setOriginConcurrencyLimit(1);
+  try {
+    const through = fetchListing(entry + "/start");
+    await started.promise;
+    const held = assert.rejects(fetchListing(site + "/queued"), /cooldown/);
+    reply.resolve("wait");
+    assert.equal((await through).status, 503);
+    await held;
+    await assert.rejects(fetchListing(entry + "/other"), /cooldown/);
+    assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/queued"));
+  } finally {
+    reply.resolve("");
+    setOriginConcurrencyLimit(8);
+  }
 });
