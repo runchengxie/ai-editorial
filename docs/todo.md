@@ -10,6 +10,8 @@ Start with the [offline evidence checks](disclosures.md). The five Blackwell sum
 
 ## Current scope
 
+- [x] [Export every claim version](company-events.md) for the independent event study. A filtered query can omit a correction. [One filing with two securities](disclosures.md) now counts once. The filing archive owns receipts. The workbench owns claims and counterevidence. Research keeps the sample, calendar and outcomes separate.
+
 - [x] Search authorized local exports by platform and cutoff, flag repeated text and preview overlapping video clips. Identical wording does not establish independence.
 - [x] The reader owns bilingual archives, HTML exports and RSS. It cannot read private notes. The checkout moves to research-desk. Data, settings, database markers and services retain ai-editorial. Point JSON clients at the [new endpoint](https://runchengxie.com/research-desk/editions.json).
 - [x] A local replay of five manually summarized Blackwell disclosures returned five records without a cutoff and zero as of 2025-03-01 UTC because they were recorded later. This tests filtering only, not historical coverage or extraction quality.

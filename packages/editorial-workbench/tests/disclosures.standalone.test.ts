@@ -40,6 +40,115 @@ const catalog = {
   filings: [filing],
 };
 
+test("one filing retains dated security links without duplicating evidence", () => {
+  const other = { ...entity, code: "002", aliases: ["Another"], parent: "Q" };
+  const first = {
+    ...filing,
+    subject: {
+      type: "project",
+      region: "east",
+      project: "one",
+      lot: "1",
+      stage: "award",
+    },
+  };
+  const second = { ...first, code: "002", seen: later };
+  const data = {
+    ...catalog,
+    entities: [entity, other],
+    filings: [second, first, first],
+  };
+  const rows = disclosures(data);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows, disclosures({ ...data, filings: [first, second] }));
+  assert.deepEqual(
+    rows[0].securities.map((s) => [s.code, s.seen]),
+    [
+      ["001", seen],
+      ["002", later],
+    ],
+  );
+  assert.deepEqual(
+    diligence(rows).groups[0].reports.map((r) => r.id),
+    ["a"],
+  );
+  assert.equal(disclosures(data, { code: "001" })[0].id, "a");
+  const [found] = disclosures(data, { code: "002", name: "another" });
+  assert.equal(found.id, "a");
+  assert.equal(found.code, "002");
+  assert.equal(found.seen, later);
+  assert.equal(found.identity?.parent, "Q");
+  assert.equal(disclosures(data, { code: "001", name: "another" }).length, 0);
+  assert.equal(disclosures(data, { name: "acme", parent: "Q" }).length, 0);
+  assert.equal(disclosures(data, { asOf: seen, code: "002" }).length, 0);
+  assert.deepEqual(
+    disclosures(data, { asOf: seen })[0].securities.map((s) => s.code),
+    ["001"],
+  );
+  const ambiguous = {
+    ...data,
+    entities: [entity, other, { ...other, issuer: "B" }],
+  };
+  for (const entities of [[entity], ambiguous.entities]) {
+    const unresolved = disclosures({ ...data, entities });
+    assert.equal(unresolved[0].securities[1].identity, null);
+    assert.deepEqual(diligence(unresolved).unknown, ["a"]);
+  }
+  for (const change of [
+    { issuer: "B" },
+    { market: "BSE" },
+    { day: "2026-01-01" },
+    { title: "replaced" },
+    { claims: [] },
+    { amends: "b" },
+    { body_sha256: "e".repeat(64) },
+    { url: "https://example.org/other" },
+    { subject: null },
+  ])
+    assert.throws(
+      () =>
+        disclosures({ ...data, filings: [first, { ...second, ...change }] }),
+      /reused filing id/,
+    );
+  const sec = { ...filing, id: "0000000001-26-000001", market: "SEC" };
+  assert.throws(
+    () => disclosures({ ...catalog, filings: [sec, { ...sec, code: "002" }] }),
+    /reused filing id/,
+  );
+});
+
+test("index receipts belong to dated securities, not to the filing body", () => {
+  const a = { ...filing, index_sha256: "a".repeat(64) };
+  const b = {
+    ...filing,
+    code: "002",
+    seen: later,
+    index_sha256: "b".repeat(64),
+  };
+  const data = { ...catalog, filings: [a, b] };
+  const [row] = disclosures(data, { code: "002" });
+  assert.equal(row.index_sha256, b.index_sha256);
+  assert.equal(row.body, "missing");
+  assert.equal(row.body_sha256, null);
+  assert.deepEqual(
+    row.securities.map((s) => s.index_sha256),
+    [a.index_sha256, b.index_sha256],
+  );
+  assert.equal(
+    JSON.stringify(disclosures(data, { asOf: seen })).includes(b.index_sha256),
+    false,
+  );
+  assert.throws(() =>
+    disclosures({
+      ...catalog,
+      filings: [a, { ...a, index_sha256: b.index_sha256 }],
+    }),
+  );
+  assert.throws(() =>
+    disclosures({ ...catalog, filings: [{ ...a, index_sha256: "invalid" }] }),
+  );
+});
+
 test("dated aliases, namesakes, subsidiaries, amendments and SEC identifiers", () => {
   const b = { ...entity, issuer: "B", code: "002", parent: null };
   const data = {
@@ -173,6 +282,12 @@ test("ten copies add attention only, later disputes do not rewrite history", (t)
   t.after(() => db.close());
   appendClaims(db, batch);
   const a = timeline(db, catalog, social, "A", seen).events[0];
+  const twoCodes = {
+    ...catalog,
+    entities: [entity, { ...entity, code: "002" }],
+    filings: [filing, { ...filing, code: "002" }],
+  };
+  assert.deepEqual(timeline(db, twoCodes, social, "A", seen).events[0], a);
   const repeats = {
     ...social,
     records: [

@@ -16,6 +16,8 @@ Use Node.js 24.22.2 or later for this fork. Run `npm ci --no-audit --no-fund`, `
 
 CI also checks migration safety, built-site smoke/MCP behavior. Use Chromium and WebKit for the inherited browser suite. Missing browser system libraries are an environment failure, not grounds to skip tests. Record exact revisions and actual results; see [validation history](docs/editorial-release-validation.md). No separate lint, coverage threshold or security-scanner gate is currently configured. Run dependency audits explicitly when inspecting dependency security; `npm ci --no-audit` does not establish security status.
 
+The workbench owns the private [claim history](docs/company-events.md) and [filing catalog](docs/disclosures.md) formats. For changes to either exchange, run the offline handoff tests in an authorized quant-alternative-data checkout with `RESEARCH_DESK_CHECKOUT` pointing at this checkout. Record the tested pair of commits in the PR. Keep archived filings, research panels and outcomes outside this repository.
+
 ## Stable safety and architecture rules
 
 - The dynamic web frontend reaches the backend over HTTP only. Dynamic public outlets read through `packages/backend/src/publication/`; the magazine has a separate sanitized, versioned public projection. Validate provider and consumer together when changing either contract.

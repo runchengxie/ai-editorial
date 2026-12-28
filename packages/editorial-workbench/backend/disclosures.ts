@@ -65,6 +65,7 @@ const filing = z
     published: stamp.nullable(),
     seen: stamp,
     amends: key.nullable(),
+    index_sha256: sha.optional(),
     body_sha256: sha.nullable(),
     attachments: z.array(key),
     claims: z.array(key),
@@ -81,6 +82,8 @@ const catalog = z.strictObject({
   filings: z.array(filing),
 });
 type Filing = z.infer<typeof filing>;
+type Security = Pick<Filing, "code" | "seen" | "index_sha256">;
+type Document = Omit<Filing, keyof Security>;
 type Filter = {
   asOf?: string;
   market?: string;
@@ -100,44 +103,74 @@ export function disclosures(input: unknown, opts: Filter = {}) {
   const from = z.iso.date().optional().parse(opts.from),
     to = z.iso.date().optional().parse(opts.to);
   if (from && to && from > to) throw Error("date range");
-  const visible = new Map<string, Filing>();
+  const visible = new Map<
+    string,
+    { document: Document; codes: Map<string, Security> }
+  >();
   for (const f of filings) {
     if (Date.parse(f.seen) > until || (!f.published && opts.asOf !== undefined))
       continue;
+    const { code, seen, index_sha256, ...document } = f;
+    const link = { code, seen, index_sha256 };
     const prior = visible.get(f.id);
-    if (prior && JSON.stringify(prior) !== JSON.stringify(f))
+    if (!prior) {
+      visible.set(f.id, { document, codes: new Map([[code, link]]) });
+      continue;
+    }
+    // A CNINFO row identifies a document *and* one of its securities.
+    // A new link may arrive later. The underlying filing must be identical.
+    const receipt = prior.codes.get(code);
+    if (
+      JSON.stringify(prior.document) !== JSON.stringify(document) ||
+      (receipt &&
+        (receipt.seen !== seen || receipt.index_sha256 !== index_sha256)) ||
+      (f.market === "SEC" && !receipt)
+    )
       throw Error("reused filing id");
-    visible.set(f.id, f);
+    prior.codes.set(code, link);
   }
   const rows = [];
-  for (const f of visible.values()) {
+  for (const { document: f, codes } of visible.values()) {
     if (
       (opts.market && opts.market !== f.market) ||
-      (opts.code && opts.code !== f.code) ||
       (opts.issuer && opts.issuer !== f.issuer) ||
       (from && f.day < from) ||
       (to && f.day > to)
     )
       continue;
-    const identities = entities.filter(
-      (e) =>
-        e.market === f.market &&
-        e.code === f.code &&
-        e.from <= f.day &&
-        (!e.to || e.to >= f.day) &&
-        Date.parse(e.seen) <= until,
+    const securities = [...codes.values()]
+      .map((link) => {
+        const identities = entities.filter(
+          (e) =>
+            e.market === f.market &&
+            e.code === link.code &&
+            e.from <= f.day &&
+            (!e.to || e.to >= f.day) &&
+            Date.parse(e.seen) <= until,
+        );
+        const identity =
+          identities.length === 1 && identities[0].issuer === f.issuer
+            ? identities[0]
+            : null;
+        return { ...link, identity };
+      })
+      .sort(
+        (a, b) =>
+          Date.parse(a.seen) - Date.parse(b.seen) ||
+          a.code.localeCompare(b.code, "en"),
+      );
+    // Do not combine a name from one security with a parent from another.
+    const match = securities.find(
+      ({ code, identity }) =>
+        (!opts.code || opts.code === code) &&
+        (!opts.name ||
+          identity?.aliases.some(
+            (a) => normalize(a) === normalize(opts.name!),
+          )) &&
+        (!opts.parent || identity?.parent === opts.parent),
     );
-    const match =
-      identities.length === 1 && identities[0].issuer === f.issuer
-        ? identities[0]
-        : null;
-    if (
-      opts.name &&
-      !match?.aliases.some((a) => normalize(a) === normalize(opts.name!))
-    )
-      continue;
-    if (opts.parent && match?.parent !== opts.parent) continue;
-    const previous = f.amends ? visible.get(f.amends) : null;
+    if (!match) continue;
+    const previous = f.amends ? visible.get(f.amends)?.document : null;
     const linked =
       previous &&
       previous.issuer === f.issuer &&
@@ -146,7 +179,8 @@ export function disclosures(input: unknown, opts: Filter = {}) {
       previous.day <= f.day;
     rows.push({
       ...f,
-      identity: match,
+      ...match,
+      securities,
       body: f.body_sha256 ? "indexed" : "missing",
       amendment: f.amends ? (linked ? "linked" : "unresolved") : null,
     });
@@ -184,7 +218,11 @@ export function diligence(
   const unknown: string[] = [];
   for (const row of rows) {
     const s = row.subject;
-    if (!row.identity || !s || (s.type === "project" && !s.lot)) {
+    if (
+      row.securities.some((link) => !link.identity) ||
+      !s ||
+      (s.type === "project" && !s.lot)
+    ) {
       unknown.push(row.id);
       continue;
     }
