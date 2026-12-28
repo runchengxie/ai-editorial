@@ -23,7 +23,7 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 - 市场选 SSE、SZSE、BSE 或 SEC。保留原公告编号，美股使用带连字符的申报编号。保留附件编号及已存正文的 SHA-256。补充公告用新编号，amends 指向原件。可按 --issuer、--name、--parent 查询。主体区间含首尾两天，改名、换代码和母公司变更分别拆段。身份有歧义时保留未确认状态。保存旧索引，按实际时间填写映射和公告的观察时间。缺发布时间的公告不参加截止时间查询。
 - 同一份内地公告关联多只证券时，每个代码填一行。只有 `code`、这条关联的 `seen` 和可选的 `index_sha256` 可以不同。保留代码前导零。[公告存档](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/filings.zh-CN.md)负责保存索引页回执。索引页摘要只标识该页，正文另用 `body_sha256` 标识。公告内容冲突、同一代码回执冲突、同一 SEC 申报编号对应多个代码都会报错。
 - 查询返回一份公告，`securities` 列出当时可见的全部关联。代码、名称和母公司条件必须同时匹配同一条关联。顶层代码和主体取最早观察到的匹配项，同一时刻按代码排序。任一可见关联的主体待核时，整份公告暂不参与项目和融资归组。多一个代码不会多算一份证据。
-- 按主体、地区、项目和标包分组。阶段支持 tender、candidate、award、no_award、contract、acceptance、completion、termination、patent_application、patent_grant、hiring 和 supply。公告明确决定不授标时用 `no_award`，合同正常完成用 `completion`。验收和提前终止须有直接依据。缺标包时单列未知。融资用 `{"type":"funding","deal":"D1","currency":"USD","amount":"100","round":"A"}`，缺项填 null。逐项对照关联的 E1 依据核实冲突。分组编号由人工指定。合成测试将六个阶段归在一起，另一个标包分开，未知一条，两份融资报道归为一轮。无法由此估计真实误判率。
+- 按主体、事项类别、地区、项目和标包分组。阶段支持 tender、candidate、award、no_award、contract、acceptance、completion、termination、patent_application、patent_grant、hiring 和 supply。公告明确决定不授标时用 `no_award`，合同正常完成用 `completion`。验收和提前终止须有直接依据。缺标包时单列未知。融资用 `{"type":"funding","deal":"D1","currency":"USD","amount":"100","round":"A"}`，缺项填 null。逐项对照关联的 E1 依据核实冲突。分组编号由人工指定。合成测试将六个阶段归在一起，另一个标包分开，未知一条，两份融资报道归为一轮。无法由此估计真实误判率。
 - 传入 [S1](https://github.com/runchengxie/social-media-research) 导出或 `{"schema":"social-snapshots.v1","records":[],"outages":[]}`。与 E1 来源网址精确匹配，已知转载填写 origin。来源数以 E1 引用为起点，缺少社媒原帖仍按原始出处去重。循环转载无法确认出处，删除的帖子不计入讨论。独立性仍需人工核对。十次转载增加十次讨论，原始出处数不变。争议状态只随 E1 版本改变。待核实项列出日期、正文、摘要和反证问题。
 - 本地审核文件示例为 `{"schema":"event-review.v1","approved":true,"as_of":"2026-02-03T00:00:00.000Z","items":[{"id":"demo-01","sha256":"REPLACE","source":"https://example.org/notice","en":"Trial","zh-CN":"试用"}]}`。换成真实 UTC 审核时间、最新主张摘要和原始依据中的 HTTPS 网址，不带查询或片段。E1 示例仅有标签，需追加含网址的版本。审核者须检查公开措辞和使用权。文件记录人工批准，不提供身份认证，24 小时后失效。Pages 投影仅含双语文案、来源、可用时间和争议标记。命令不发布内容。
 
@@ -62,11 +62,37 @@ node packages/editorial-workbench/scripts/disclosures.ts --reports reports.json 
 每条提及填写稳定编号、已确认的主体（采购场景用采购方）、规范的 HTTPS 文档地址和单独的位置。day 按复核时区填写报道日期，未知填 null。observed 记录复核时间。每次核对 2 至 100 条提及。这里只评测匹配，历史筛选仍用 E1 的真实时间和版本。
 
 - 同一主体、同一类型的不同文档两两配对，每对只算一次。阶段分开记录。只有 `--reports` 下的采购记录允许把原文未写的项目参考号 `project` 或地区 `region` 填成 `null`。保留这两个键，程序在 `missing` 里列出缺项。公告索引仍要求填写两项的值。
-- 双方都没有采购流程编号（OCID）时，按项目参考号、地区和标包比较，统一大小写、空格与 Unicode，保留前导零。三项缺一则待核，不能用合同序号补标包号。
+- 对于 `project` 记录，双方都没有采购流程编号（OCID）时，按项目参考号、地区和标包比较，统一大小写、空格与 Unicode，保留前导零。三项缺一则待核，不能用合同序号补标包号。
 - 采购公告明载[采购流程编号（OCID）](https://standard.open-contracting.org/latest/en/schema/identifiers/)时，才在报告的 `subject` 中加上该字段，例如模拟值 `"ocid":"ocds-a12b34-Example-A"`。工具只检查格式和 240 字符的长度上限，不联网核实发布者或编号。合同序号和页码保留在 `location` 中。
 - 任一方提供 OCID，程序就用 `scope: "procurement_lot"` 标明只核对[同一采购流程中的同一标包](https://extensions.open-contracting.org/en/extensions/lots/master/)。双方的 OCID 和标包号都要齐全，缺一项则 `match` 为 null。四个编号齐全时，即使地区或项目参考号缺失也能判断。标包号去除首尾空格后，两种编号都逐字比较，区分大小写。即使 `match` 为 true，仍应查看 `differences` 中的地区和项目参考号变化。不能据此合并合同或累计金额。
 - 融资可把 subject 换为 `{"type":"funding","currency":"USD","amount":"12000000","qualifier":"exact","round":null}`。金额用货币基本单位，未知字段填 null。qualifier 取 exact、over、under、approximate，缺金额时填 null。报道日期相隔最多 31 天时，只有币种相同、正数金额精确相等且已知轮次不冲突才判为同一轮。相隔更久时，只有明确轮次不同或同币种的精确金额不同才判为不同轮。其余待核。这一规则不能可靠识别追加融资或金额相同的相邻轮次。
 - 人工判断可填 null。缺标签和判断为 null 都计入 unlabelled。unknown_pairs 表示有标签但程序未判定，checked 只计有标签且程序给出判断的配对。两种核查都拒绝自配对、重复或反向重复的标签。报告模式还会拒绝范围外标签。逐对查看 differences、missing 和 match，不经第三条材料传递合并。
+
+### 核对专利、招聘和供货编号
+
+在 `--reports` 中，按下表的合成示例填写每条记录的 `subject`。先确认主体，比较双方使用同一类型。公告索引不接受这三种新格式。
+
+| 示例 | 编号相同时能核对的范围 | 可填阶段 |
+| --- | --- | --- |
+| `{"type":"patent","stage":"patent_application","office":"US","application":"12/345,678"}` | 同一主体在同一专利局的同一份申请 | `patent_application`、`patent_grant` |
+| `{"type":"hiring","stage":"announcement","notice":"VAC-01"}` | 同一雇主的同一份招聘公告 | `announcement`、`amendment`、`withdrawal` |
+| `{"type":"supply","stage":"dispatched","supplier":"Seller","program":"Cargo","reference":"01"}` | 同一买方、供应商和计划下的同一供货编号 | `planned`、`dispatched`、`arrived`、`accepted` |
+
+保留所有键，标识未知填 `null`。不要填写 `N/A` 或 `unknown` 等占位符，也不要带入不可见的控制字符。只要有标识缺失，即使其他字段有差异也留待复核。去除字段首尾空白后逐字比较，保留大小写和前导零。专利局代码用两个大写字母。[美国申请号](https://www.uspto.gov/patents/apply/filing-online/info-application-number)填两位系列号、斜线和六位流水号，千位逗号可省。其他局的编号逐字比较。另行核对[公开号](https://www.uspto.gov/patents/apply/applying-online/publication-number)和[文献类型](https://www.uspto.gov/patents/search/authority-files/uspto-kind-codes)。
+
+结果中的 `scope` 分别为 `patent_application`、`hiring_notice` 或 `supply_reference`。`stages` 按左右记录编号排列，可能与时间顺序不同。编号相同不能单独证明已经授权、录用或交货。逐项核对相应原文，编号复用需人工判断。
+
+对原有的 `project` 记录，公告索引和配对核查都会分开采购、专利、招聘与供货。即便地区、项目和标包完全相同，跨类的配对也返回 `match: false`，在 `differences` 中标明 `activity`。这不能排除业务联系。一次核查中应统一记录格式，不同 `type` 的记录互不比较。
+
+### 2026 年 12 月 28 日核对的九份公开文件
+
+一人选例和判断，可以看到编号。程序判为相同的 3 对、分开的 6 对均与记录相符。去掉人工判断文件，程序的配对结果不变。样例少且经过筛选，不能估算总体准确率或证明当时就可取得。
+
+- [申请公开文本](https://patentimages.storage.googleapis.com/f6/e3/b3/7205408054ece4/US20120111599A1.pdf#page=1)与[授权文本](https://ntrs.nasa.gov/api/citations/20180003644/downloads/20180003644.pdf#page=1)的标题有变化，首页第（21）项申请号相同。授权文本第（65）项也列出前序公开号。NASA 同一主体的[另一份授权文本](https://ntrs.nasa.gov/api/citations/20190000782/downloads/20190000782.pdf#page=1)列出的是不同公开号。
+- 美国路易斯安那东区破产法院的[招聘公告](https://www.laeb.uscourts.gov/sites/laeb/files/24-03CaseAdministratorVacancyAnnouncement.pdf#page=1)和[修订稿](https://www.laeb.uscourts.gov/sites/laeb/files/24-03AmendedCaseAdministratorVacancyAnnouncement.pdf#page=1)都用 24-03，修订稿去掉了优先考虑申请的截止日期，但沿用原公告日期，无法确认修订发布日期，留空。[前一次招聘](https://www.laeb.uscourts.gov/sites/laeb/files/23-1CaseAdministratorVacancy.pdf#page=1)岗位同名，公告编号不同。
+- NASA 的[发射消息](https://www.nasa.gov/blogs/commercialresupply/2024/03/21/nasas-spacex-crs-30-liftoff-at-455-p-m-edt/)和[对接消息](https://www.nasa.gov/blogs/commercialresupply/2024/03/23/dragon-spacecraft-docks-to-station-with-new-science-supplies-2/)都对应 SpaceX 第 30 次商业补给任务，后者也核对了发射时间和地点。[第 29 次任务](https://www.nasa.gov/news-release/nasa-spacex-launch-new-science-hardware-to-space-station/)另计。发射和对接均不能证明合同已验收。
+
+[来源核查与使用范围](source-policy.zh-CN.md)
 
 ### 2026 年 12 月 27 日手工核查
 

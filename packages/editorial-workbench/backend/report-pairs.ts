@@ -4,8 +4,9 @@ import {
   key,
   pairId,
   pairLabels,
-  procurementStages,
+  patentStages,
   project,
+  projectActivity,
   stamp,
 } from "./disclosures.ts";
 import { normalize } from "../shared/materials.ts";
@@ -31,9 +32,46 @@ const projectMention = project
   })
   .refine(
     (s) =>
-      procurementStages.some((stage) => stage === s.stage) ||
+      projectActivity(s.stage) === "procurement" ||
       (!s.ocid && s.region !== null && s.project !== null),
   );
+
+// Only the offline pairing exercise accepts these source references. An
+// unknown identifier is explicit null, never a manufactured procurement lot.
+const reference = key
+  .refine(
+    (s) => !/^(?:n\/?a|unknown|[-?—]+|未知)$/i.test(s) && !/\p{C}/u.test(s),
+  )
+  .nullable();
+const patent = z
+  .strictObject({
+    type: z.literal("patent"),
+    stage: z.enum(patentStages),
+    office: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2}$/)
+      .nullable(),
+    application: reference,
+  })
+  .refine(
+    (s) =>
+      s.office !== "US" ||
+      s.application === null ||
+      /^\d{2}\/\d{3},?\d{3}$/.test(s.application),
+  );
+const hiring = z.strictObject({
+  type: z.literal("hiring"),
+  stage: z.enum(["announcement", "amendment", "withdrawal"]),
+  notice: reference,
+});
+const supply = z.strictObject({
+  type: z.literal("supply"),
+  stage: z.enum(["planned", "dispatched", "arrived", "accepted"]),
+  supplier: reference,
+  program: reference,
+  reference,
+});
 const report = z.strictObject({
   id: key,
   issuer: key,
@@ -48,7 +86,13 @@ const report = z.strictObject({
     }),
   location: key,
   day: z.iso.date().nullable(),
-  subject: z.discriminatedUnion("type", [projectMention, terms]),
+  subject: z.discriminatedUnion("type", [
+    projectMention,
+    terms,
+    patent,
+    hiring,
+    supply,
+  ]),
 });
 const collection = z.strictObject({
   schema: z.literal("diligence-reports.v1"),
@@ -70,6 +114,30 @@ function compare(left: Report, right: Report) {
   let match: boolean | null = null;
   let days: number | null = null;
   let scope: "procurement_lot" | undefined;
+
+  // Compare only the fields identifying the source record. Keep the two
+  // reported stages in ID order without assuming a sequence or an outcome.
+  function compareReference(
+    scope: "patent_application" | "hiring_notice" | "supply_reference",
+    stages: [string, string],
+    fields: [string, string | null, string | null][],
+  ) {
+    for (const [name, x, y] of fields) {
+      if (x === null || y === null) missing.push(name);
+      else if (x !== y) differences.push(name);
+    }
+    return {
+      left: left.id,
+      right: right.id,
+      scope,
+      stages,
+      match: missing.length ? null : !differences.length,
+      days: null,
+      differences,
+      missing,
+    };
+  }
+
   if (a.type === "project" && b.type === "project") {
     for (const field of ["region", "project"] as const) {
       const x = a[field],
@@ -78,7 +146,10 @@ function compare(left: Report, right: Report) {
       else if (normalize(x) !== normalize(y)) differences.push(field);
     }
     if (a.lot === null || b.lot === null) missing.push("lot");
-    if (a.ocid || b.ocid) {
+    if (projectActivity(a.stage) !== projectActivity(b.stage)) {
+      differences.push("activity");
+      match = false;
+    } else if (a.ocid || b.ocid) {
       // A call-off can have its own reference and delivery area. Keep both
       // discrepancies visible. Sharing a lot says nothing about contract identity.
       scope = "procurement_lot";
@@ -91,6 +162,35 @@ function compare(left: Report, right: Report) {
       if (normalize(a.lot) !== normalize(b.lot)) differences.push("lot");
       if (!missing.length) match = !differences.length;
     }
+  } else if (a.type === "patent" && b.type === "patent") {
+    // Ignore the grouping comma only when both records use the US series.
+    const us = a.office === "US" && b.office === "US";
+    const number = (value: string | null) =>
+      us && value ? value.replace(",", "") : value;
+    return compareReference(
+      "patent_application",
+      [a.stage, b.stage],
+      [
+        ["office", a.office, b.office],
+        ["application", number(a.application), number(b.application)],
+      ],
+    );
+  } else if (a.type === "hiring" && b.type === "hiring") {
+    return compareReference(
+      "hiring_notice",
+      [a.stage, b.stage],
+      [["notice", a.notice, b.notice]],
+    );
+  } else if (a.type === "supply" && b.type === "supply") {
+    return compareReference(
+      "supply_reference",
+      [a.stage, b.stage],
+      [
+        ["supplier", a.supplier, b.supplier],
+        ["program", a.program, b.program],
+        ["reference", a.reference, b.reference],
+      ],
+    );
   } else if (a.type === "funding" && b.type === "funding") {
     const one = { ...a, amount: decimal(a.amount) },
       two = { ...b, amount: decimal(b.amount) };

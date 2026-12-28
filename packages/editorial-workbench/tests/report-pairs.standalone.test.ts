@@ -97,6 +97,149 @@ test("compare all cross-document lots without using stage or the labels as predi
     reportPairs(data, [{ left: "a", right: "missing", same: false }]),
   );
 });
+test("legacy project keys are comparable only within an activity", () => {
+  const stages = [
+    "tender",
+    "contract",
+    "patent_application",
+    "patent_grant",
+    "hiring",
+    "supply",
+  ];
+  const rows = stages.map((stage, i) =>
+    report(String(i), { ...tender, stage }),
+  );
+  const { pairs } = reportPairs(batch(...rows));
+  assert.equal(pairs.length, 15);
+  assert.deepEqual(
+    pairs.filter((p) => p.match).map((p) => [p.left, p.right]),
+    [
+      ["0", "1"],
+      ["2", "3"],
+    ],
+  );
+  for (const p of pairs.filter((p) => !p.match)) {
+    assert.equal(p.match, false);
+    assert.deepEqual(p.differences, ["activity"]);
+  }
+});
+
+const patent = {
+  type: "patent",
+  stage: "patent_application",
+  office: "US",
+  application: "12/345,678",
+};
+const vacancy = { type: "hiring", stage: "announcement", notice: "Ref-01" };
+const shipment = {
+  type: "supply",
+  stage: "dispatched",
+  program: "P",
+  supplier: "X",
+  reference: "01",
+};
+const references = [
+  [
+    patent,
+    "patent_grant",
+    "patent_application",
+    { office: "GB", application: "12/345,679" },
+  ],
+  [vacancy, "amendment", "hiring_notice", { notice: "ref-01" }],
+  [
+    shipment,
+    "arrived",
+    "supply_reference",
+    { program: "p", supplier: "Y", reference: "1" },
+  ],
+] as const;
+
+test("standalone reference checks preserve stage order and compare source IDs without invented lots", () => {
+  for (const [subject, later, scope, changes] of references) {
+    const a = report("a", subject);
+    const compare = (fields: object) => {
+      const b = report("b", { ...subject, stage: later, ...fields }, null);
+      const before = reportPairs(batch(b, a));
+      const after = reportPairs(batch(a, b), [reversed]);
+      assert.deepEqual(after.pairs, before.pairs);
+      assert.equal(before.pairs.length, 1);
+      return before.pairs[0];
+    };
+    const found = compare({});
+    assert.deepEqual(found, {
+      left: "a",
+      right: "b",
+      scope,
+      stages: [subject.stage, later],
+      match: true,
+      days: null,
+      missing: [],
+      differences: [],
+    });
+    for (const [field, value] of Object.entries(changes)) {
+      const different = compare({ [field]: value });
+      assert.equal(different.match, false);
+      assert.deepEqual(different.differences, [field]);
+      const unknown = compare({ [field]: null });
+      assert.equal(unknown.match, null);
+      assert.deepEqual(unknown.missing, [field]);
+      for (const invalid of ["", " ", 1, undefined])
+        assert.throws(() => compare({ [field]: invalid }));
+    }
+    for (const invalid of [{ lot: "01" }, { same: true }, { stage: "award" }])
+      assert.throws(() => compare(invalid));
+  }
+});
+
+test("an application is scoped to its office and a delivery to its supplier and program", () => {
+  const compare = (a: object, b: object) =>
+    reportPairs(batch(report("a", a), report("b", b)), [pair]);
+  const missing = compare(
+    { ...shipment, supplier: null },
+    { ...shipment, program: null, reference: "02" },
+  );
+  assert.equal(missing.audit.unknown_pairs, 1);
+  assert.deepEqual(missing.pairs[0].missing.sort(), ["program", "supplier"]);
+  assert.deepEqual(missing.pairs[0].differences, ["reference"]);
+  assert.equal(
+    compare(patent, { ...patent, application: "12/345678" }).pairs[0].match,
+    true,
+  );
+  const other = { ...patent, office: "GB" };
+  assert.equal(
+    compare(other, { ...other, application: "12/345678" }).pairs[0].match,
+    false,
+  );
+  const unknownOffice = compare(patent, { ...patent, office: null }).pairs[0];
+  assert.deepEqual(unknownOffice.missing, ["office"]);
+  assert.deepEqual(unknownOffice.differences, []);
+  assert.equal(unknownOffice.match, null);
+  for (const notice of ["unknown", "N/A", "-", "?", "Ref\u200b-1"])
+    assert.throws(() => compare(vacancy, { ...vacancy, notice }));
+  for (const application of [
+    "US12345678B2",
+    "2024/0123456",
+    "12/34,5678",
+    "12345678",
+  ])
+    assert.throws(() => compare(patent, { ...patent, application }));
+  assert.throws(() => compare(patent, { ...patent, office: "USA" }));
+  const distinct = batch(
+    report("a", patent),
+    report("b", vacancy),
+    report("c", shipment),
+    report("d", { ...tender, stage: "hiring" }),
+    { ...report("e", vacancy), issuer: "Other" },
+    {
+      ...report("f", shipment),
+      source: "https://example.org/c",
+      location: "p2",
+    },
+  );
+  assert.deepEqual(reportPairs(distinct).pairs, []);
+  assert.throws(() => reportPairs(distinct, [pair]));
+});
+
 const procurement = { ...tender, ocid: "ocds-a12b34-Example-A" };
 test("source lot IDs can establish scope even when a later notice omits context", () => {
   const a = report("a", procurement);

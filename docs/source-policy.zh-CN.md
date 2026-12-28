@@ -74,4 +74,8 @@ RSS、网页和 JSON 列表在配置未变时可复用 ETag 或 Last-Modified。
 
 ## 手工配对核查的来源
 
+2026 年 12 月 28 日[另核对九份文件](disclosures.zh-CN.md)，涉及美国专利的著录项目、路易斯安那东区破产法院的招聘公告号和 NASA 的补给任务编号。仅记录编号、日期、原文位置和自行概括的阶段。[美国版权局](https://www.copyright.gov/help/faq/faq-protect.html)区分事实与表达方式。另查[美国专利商标局条款](https://www.uspto.gov/terms-use-uspto-websites)、[NASA 使用说明](https://www.nasa.gov/nasa-brand-center/images-and-media/)和实际托管方的权利约定。核查文件中不保留原文、图像、印章或个人资料。
+
+[NASA 主站的 robots 文件](https://www.nasa.gov/robots.txt)允许通用组访问本次核对的公开路径。技术报告站、专利 PDF 托管站和法院网站的 robots 规则未能确认。手工核对不能作为自动访问或再分发许可。没有向采集目录增加信源。
+
 [人工核对记录](disclosures.zh-CN.md)包括 2026 年 12 月 28 日追加的 8 份采购公告。[英国内阁办公室的公告使用说明](https://www.gov.uk/government/publications/procurement-act-2023-short-guides/buyers-and-suppliers-how-to-use-the-central-digital-platform-the-enhanced-find-a-tender-service-html)列明开放政府许可下的复用规则。[Find a Tender 条款第六节](https://supplierregistration.cabinetoffice.gov.uk/terms-of-use)和 [GOV.UK 条款](https://www.gov.uk/help/terms-conditions)列明复用范围和例外。按[开放政府许可](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)保留署名。只用公告字段和发布事实，排除个人资料、标志、第三方引语及另有权利约定的附件。[GOV.UK robots](https://www.gov.uk/robots.txt) 对部分路径和客户端有限制，Find a Tender 的 robots 未能确认。未启用自动访问。如另行授权接入，先查[官方开放采购数据](https://www.gov.uk/government/publications/open-contracting)和具体端点政策。

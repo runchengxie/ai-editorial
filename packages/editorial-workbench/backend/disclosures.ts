@@ -29,13 +29,21 @@ export const procurementStages = [
   "completion",
   "termination",
 ] as const;
+export const patentStages = ["patent_application", "patent_grant"] as const;
 const stage = z.enum([
   ...procurementStages,
-  "patent_application",
-  "patent_grant",
+  ...patentStages,
   "hiring",
   "supply",
 ]);
+// Old catalogs store these activities under one subject type. Keep the
+// stages of one activity together without joining unrelated number systems.
+export function projectActivity(value: z.infer<typeof stage>) {
+  if (patentStages.some((s) => s === value)) return "patent";
+  if (procurementStages.some((s) => s === value)) return "procurement";
+  return value;
+}
+
 export const project = z.strictObject({
   type: z.literal("project"),
   project: key,
@@ -234,7 +242,9 @@ export function diligence(
     const id = JSON.stringify([
       row.issuer,
       s.type,
-      ...(s.type === "project" ? [s.region, s.project, s.lot] : [s.deal]),
+      ...(s.type === "project"
+        ? [projectActivity(s.stage), s.region, s.project, s.lot]
+        : [s.deal]),
     ]);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id)!.push(row);

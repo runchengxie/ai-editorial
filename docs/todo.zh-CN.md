@@ -30,7 +30,8 @@
 ## 第二轮 · 尽调与研究输出
 
 - [x] **E3 · E1 + E2。** [配对核查](disclosures.zh-CN.md)在首组材料中找到 5 对已知关联中的 3 对。新核对的 8 份公告有 7 对已知关联，补入公告明载的采购流程编号后，从找回 1 对提高到 4 对。另 3 对涉及合同完结，缺少标包号。未授标的决定单独保留。候选、验收和提前终止仍用模拟资料测试。
-  - [ ] 另请一人独立标注新项目，检验漏配。再扩展专利申请与授权、招聘和供应链的实样核查。
+  - [x] 用九份公开文件[核对专利申请与授权、招聘和供货编号](disclosures.zh-CN.md)。程序判为相同的 3 对、分开的 6 对与一人记录的判断一致。项目编号相同也不会把不同类别的事项归为一组。
+  - [ ] 另请一人独立标注新项目，检验漏配。用当时保留的买卖双方资料核实交付阶段后，再考虑纳入历史研究。
 - [x] **E4 · E2 + S1。** 将讨论热度、独立来源数量和事实状态分列。给一篇公告添加十份转载，独立证据数应不变。追加澄清只影响澄清后的版本。
 - [x] **P1 · Research Desk Pages，依赖 E1。** 内部先做公司时间线、反证及待核实问题。公开端只读取审核过的投影。测试隐私字段、旧版本、过期输入、双语链接与 RSS。数据失效时保留上一次成功站点。[双语阅读站预览](https://github.com/runchengxie/research-desk-pages/pull/10)已通过，未启用事件发布。
 - [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。[时点工具](https://github.com/runchengxie/quant-alternative-data/pull/71)和[回执核查](https://github.com/runchengxie/quant-alternative-data/pull/73)使用明确列出的交易日。评估前[冻结样本、回执历史和日历](https://github.com/runchengxie/quant-alternative-data/pull/90)。[40 份年报](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/annual-evidence.zh-CN.md)提取出 48 条主张，均缺经核实的历史回执。先核对交付事件的缺失、修订和延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。

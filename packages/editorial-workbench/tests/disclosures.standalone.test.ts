@@ -222,6 +222,50 @@ test("keep no award and normal completion separate from acceptance and terminati
     );
 });
 
+test("matching project codes cannot turn a notice, patent, vacancy and shipment into one filing group", () => {
+  const stages = [
+    "tender",
+    "contract",
+    "patent_application",
+    "patent_grant",
+    "hiring",
+    "supply",
+  ];
+  const filings = stages.map((stage, i) => ({
+    ...filing,
+    id: String(i),
+    subject: { type: "project", region: "NW", project: "P", lot: "01", stage },
+  }));
+  const { groups, audit } = diligence(disclosures({ ...catalog, filings }), [
+    { left: "0", right: "1", same: true },
+    { left: "2", right: "3", same: true },
+    { left: "1", right: "5", same: false },
+    { left: "3", right: "4", same: false },
+  ]);
+  assert.deepEqual(
+    groups.map((g) => g.reports.map((r) => r.id)),
+    [["0", "1"], ["2", "3"], ["4"], ["5"]],
+  );
+  assert.deepEqual(audit, {
+    checked: 4,
+    false_merges: 0,
+    missed_merges: 0,
+    unknown_pairs: 0,
+  });
+  // Standalone source references must never be mistaken for filing subjects.
+  assert.throws(() =>
+    disclosures({
+      ...catalog,
+      filings: [
+        {
+          ...filing,
+          subject: { type: "hiring", stage: "announcement", notice: "N-1" },
+        },
+      ],
+    }),
+  );
+});
+
 test("lot boundaries, stages and field conflicts across financing reports", () => {
   const project = {
     type: "project",
