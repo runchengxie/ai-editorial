@@ -208,6 +208,9 @@ const server = http.createServer((req, res) => {
     <article><a href="/article">Password autofill in browsers</a></article>
     <nav><a href="/login">Log in</a><a href="/signup">Sign up</a></nav>
   </body></html>`);
+  // Renderer and circuit tests start from a genuine application shell. The
+  // simulated renderer can still report a missing page and bill that read.
+  if (req.url?.startsWith(`/${T}/`)) return void res.end('<html><body><div id="app"></div></body></html>');
   res.end(html("404 Not Found | Example", navigation));
 });
 await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -318,6 +321,49 @@ test("direct and alternate access walls cannot trigger a renderer or substitute 
     }
     assert.deepEqual({ readers, bodies }, { readers: [], bodies: [] });
     assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+  } finally {
+    setGlobalDispatcher(previous);
+    await agent.close();
+    resetJinaFallbackCircuit();
+  }
+});
+
+test("HTTP 200 status labels never buy a substitute body, while articles about errors remain readable", async () => {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  const subject = `article:${T}:labels`;
+  let rendered = 0;
+  const bodies: string[] = [];
+  try {
+    agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, () => {
+      rendered++;
+      return readerPages.valid!;
+    }).persist();
+    const labels = ["401 Unauthorized", "402 Payment Required", "403 Forbidden", "407 Proxy Authentication Required",
+      "410 Gone", "429 Too Many Requests", "451 Unavailable For Legal Reasons", "503 Service Unavailable", "404 Not Found"];
+    for (const label of labels) {
+      const site = `https://notice-${label.slice(0, 3)}.invalid`;
+      const pages = {
+        title: `<html><head><title>${label}</title></head><body>Try later.</body></html>`,
+        heading: `<html><body><h1>${label}</h1>Try later.</body></html>`,
+        markdown: `# ${label}\n\nTry later.`,
+      };
+      for (const [path, body] of Object.entries(pages)) {
+        agent.get(site).intercept({ path: "/" + path }).reply(200, body,
+          { headers: { "content-type": path === "markdown" ? "text/markdown" : "text/html" } });
+        if (await extractFromUrl(site + "/" + path, subject)) bodies.push(label + "/" + path);
+      }
+    }
+    assert.deepEqual(agent.pendingInterceptors().filter(i => i.origin !== base), []);
+    assert.deepEqual({ rendered, bodies }, { rendered: 0, bodies: [] });
+    assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+    const article = "https://news.invalid";
+    agent.get(article).intercept({ path: "/report" }).reply(200, `# How to handle 429 Too Many Requests\n\n${prose}`,
+      { headers: { "content-type": "text/markdown" } });
+    assert.equal((await extractFromUrl(article + "/report", subject, {}, { includeCover: false }))?.via, "markdown");
+    assert.equal(rendered, 0);
   } finally {
     setGlobalDispatcher(previous);
     await agent.close();

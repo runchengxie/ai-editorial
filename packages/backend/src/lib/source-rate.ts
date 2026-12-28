@@ -1,4 +1,5 @@
-import { withinDeadline } from "./http-fetch.ts";
+import { serialQueue } from "./request-queue.ts";
+import { arxivHost } from "./source-access.ts";
 
 export class SourceReadRefusedError extends Error {
   readonly status: number | null;
@@ -15,8 +16,15 @@ export class SourceReadRefusedError extends Error {
 // Process-local only. A later worker must independently respect provider policy.
 const cooldowns = new Map<string, number>();
 const GITHUB_API = "https://api.github.com";
-let githubQueue = Promise.resolve();
+const githubQueue = serialQueue(0);
+const arxivQueue = serialQueue(3000);
+const arxivGroup = "https://arxiv.org";
 let githubRefusals = 0;
+
+function rateGroup(origin: string) {
+  const url = URL.parse(origin);
+  return url && arxivHost(url) ? arxivGroup : origin;
+}
 
 // GitHub may return 403 or 429, or consume the last request on a successful read.
 // A reset is an absolute UTC epoch in seconds, unlike a numeric Retry-After.
@@ -37,34 +45,25 @@ function holdSource(initial: string, origin: string, status: number, headers: He
   const backoff = refused ? 60_000 * 2 ** githubRefusals : 60_000;
   if (refused) githubRefusals = Math.min(githubRefusals + 1, 4);
   const end = directed > now ? directed : now + backoff;
-  for (const host of [initial, origin]) {
+  for (const host of [rateGroup(initial), rateGroup(origin)]) {
     cooldowns.set(host, Math.max(end, cooldowns.get(host) ?? 0));
   }
   return true;
 }
 
 export function checkSourceCooldown(origin: string) {
-  if ((cooldowns.get(origin) ?? 0) > Date.now()) throw new SourceReadRefusedError(null);
-  cooldowns.delete(origin);
+  const group = rateGroup(origin);
+  if ((cooldowns.get(group) ?? 0) > Date.now()) throw new SourceReadRefusedError(null);
+  cooldowns.delete(group);
 }
 
-// Serialize GitHub API hops, including redirects, under the existing HTTP deadline.
-// Release before the next hop so a redirect back to GitHub cannot wait on itself.
+// Always release before redirecting, including a redirect within the same group.
 async function reserveOrigin(origin: string, signal: AbortSignal) {
-  checkSourceCooldown(origin);
-  if (origin !== GITHUB_API) return;
-  const previous = githubQueue;
-  const slot = Promise.withResolvers<void>();
-  githubQueue = previous.then(() => slot.promise);
-  try {
-    await withinDeadline(previous, signal);
-    checkSourceCooldown(origin);
-    return slot.resolve;
-  } catch (error) {
-    // An expired waiter must neither send later nor let a successor overtake the active read.
-    slot.resolve();
-    throw error;
-  }
+  const group = rateGroup(origin);
+  const check = () => checkSourceCooldown(group);
+  check();
+  if (group === GITHUB_API) return githubQueue(signal, check);
+  if (group === arxivGroup) return arxivQueue(signal, check);
 }
 
 export function sourceRatePolicy(origin: string, purpose: "listing" | "article") {

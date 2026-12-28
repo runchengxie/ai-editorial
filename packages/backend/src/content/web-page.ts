@@ -10,7 +10,7 @@ import { config } from "../config.ts";
 import { guardedFetch, type EgressRoute, type GuardedResponse } from "../lib/http-fetch.ts";
 import { sourceRatePolicy, SourceReadRefusedError } from "../lib/source-rate.ts";
 import { sha256 } from "../lib/ids.ts";
-import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
+import { isAccessRefusalLabel, assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { collapseWhitespace, decodeEntities, escapeXml, htmlBlockText, stripTags } from "../lib/text.ts";
 import { declaredCover, hasPicture, type Cover } from "./cover.ts";
 import { markdownBody } from "./markdown.ts";
@@ -617,7 +617,7 @@ const CAPTCHA_INTERSTITIAL_HTML = /(?:cf_chl_opt|_cf_chl_|acw_sc__v2|waf-challen
 const GEO_BLOCK_SCRIPT_HTML = /"(?:error|errorCode|code)"\s*:\s*"REGION_NOT_AVAILABLE"/i;
 const GEO_BLOCK_BODY = /暂不支持(?:您所在的?|当前)地区|当前地区(?:暂)?不可用|not available in your (?:country|region)|service is not available in your region|unsupported country or region|\bREGION_NOT_AVAILABLE\b/i;
 const GEO_BLOCK_SHORT_BODY = /\bgeo[- ]?blocked\b/i;
-const WAF_TITLE = /^(?:access denied|403 forbidden|forbidden|request blocked|blocked|too many requests|访问受限|无权访问|访问被拒绝|请求被拦截)$/i;
+const WAF_TITLE = /^(?:forbidden|request blocked|blocked|访问受限|无权访问|访问被拒绝|请求被拦截)$/i;
 const WAF_BODY = /^(?:access denied|you don't have permission to access|request blocked|your ip has been blocked|web application firewall|您的访问受限|请求被防火墙拦截|访问过于频繁)/i;
 const SOFT_404_TITLE = /^(?:(?:error\s*)?(?:404|410|500|502|503|504)(?:\s*:?\s*(?:page )?(?:not found|gone|internal server error|bad gateway|service unavailable|gateway time-?out))?|(?:page )?not found|页面不存在|找不到(?:该)?页面|您访问的页面不存在)$/i;
 const SOFT_404_BODY = /^(?:404\b|page not found|we couldn't find the page you were looking for|the page you (?:are looking for|requested) (?:cannot|could not|was not) (?:be )?found|页面不存在|找不到(?:该)?页面|您访问的页面不存在|该页面已被删除)/i;
@@ -676,7 +676,12 @@ export function detectBlockedBody(
     || (!articleLike && !isMarkdown && !truncated && visible.length < 400 && CAPTCHA_WIDGET_HTML.test(body))) {
     return { status: "blocked", blockKind: "captcha", reason: title ? `触发验证码/安全验证（${title}）` : "触发验证码/安全验证", httpStatus, url: landedUrl };
   }
-  const wafMatched = WAF_TITLE.test(titleHead) || (visible.length < 1500 && WAF_BODY.test(lead));
+  // Preserve the label boundary before surrounding text can hide an HTTP 200 notice.
+  const heading = isMarkdown
+    ? body.trimStart().slice(0, 256).split(/[\r\n]/, 1)[0]!.replace(/^#{1,6}\s+/, "").trim()
+    : collapseWhitespace(decodeEntities(stripTags(/<h1\b[^>]*>([\s\S]{1,512}?)<\/h1>/i.exec(body)?.[1] ?? "")));
+  const wafMatched = isAccessRefusalLabel(titleHead) || isAccessRefusalLabel(heading)
+    || WAF_TITLE.test(titleHead) || (visible.length < 1500 && WAF_BODY.test(lead));
   if ((!articleLike && visible.length < 400 && (GEO_BLOCK_BODY.test(lead) || GEO_BLOCK_SHORT_BODY.test(lead)))
     || (!articleLike && wafMatched && (GEO_BLOCK_BODY.test(lead) || GEO_BLOCK_SHORT_BODY.test(lead)))) {
     return { status: "blocked", blockKind: "geo_block", reason: "页面提示地区受限", httpStatus, url: landedUrl };
@@ -684,7 +689,7 @@ export function detectBlockedBody(
   if (wafMatched) {
     return { status: "blocked", blockKind: "waf", reason: title ? `访问被拦截（${title}）` : "访问被拦截", httpStatus, url: landedUrl };
   }
-  if (SOFT_404_TITLE.test(titleHead) || (visible.length < 1500 && SOFT_404_BODY.test(lead))) {
+  if (SOFT_404_TITLE.test(titleHead) || SOFT_404_TITLE.test(heading) || (visible.length < 1500 && SOFT_404_BODY.test(lead))) {
     return { status: "error", reason: title ? `软 404/错误页（${title}）` : "软 404/错误页", httpStatus, url: landedUrl };
   }
   return null;

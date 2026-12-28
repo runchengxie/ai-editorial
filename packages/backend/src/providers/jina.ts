@@ -33,7 +33,7 @@ export async function jinaRead(
   opts: { purpose: string; subject: string; format?: "markdown" | "html"; cacheToleranceSeconds?: number; perRead?: boolean; round?: string; removeSelector?: string },
 ): Promise<{ markdown: string; raw: string; receiptId: number }> {
   const target = new URL(targetUrl);
-  assertSourceAccess(target);
+  assertSourceAccess(target, true);
   checkSourceCooldown(target.origin);
   const key = credential("collectors", "JINA_API_KEY");
   if (!key) throw new Error("JINA_API_KEY is not configured");

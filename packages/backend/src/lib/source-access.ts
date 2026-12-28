@@ -1,26 +1,33 @@
 import { JINA_PREFIX } from "./jina-url.ts";
 
-// See docs/source-policy.md. The catalog records the five feeds, but we have
-// no separate permission to automate this bridge. Check destinations, not IDs.
+// See docs/source-policy.md. Check destinations, including redirects and
+// supported renderer addresses, without changing the catalog or offline links.
 const bridge = "wechat2rss.bestblogs.dev";
 const reader = new URL(JINA_PREFIX).hostname;
 const hostname = (url: URL) => url.hostname.replace(/\.$/, "");
 
-export function sourceAccessPaused(url: URL): boolean {
+export function arxivHost(url: URL): boolean {
   const host = hostname(url);
-  if (host === bridge) return true;
+  return host === "arxiv.org" || host.endsWith(".arxiv.org");
+}
+
+export function sourceAccessPaused(url: URL, rendered = false): boolean {
+  const host = hostname(url);
+  if (host === bridge || host === "sec.gov" || host.endsWith(".sec.gov")) return true;
+  // An external renderer cannot share the arXiv request queue.
+  if (arxivHost(url)) return rendered;
   if (host !== reader) return false;
   const target = URL.parse(url.pathname.slice(1));
-  return target !== null && hostname(target) === bridge;
+  return !target || hostname(target) === reader || sourceAccessPaused(target, true);
 }
 
 export class SourceAccessPausedError extends Error {
   constructor() {
-    super("Source access paused pending permission");
+    super("Source access paused pending review");
     this.name = "SourceAccessPausedError";
   }
 }
 
-export function assertSourceAccess(url: URL): void {
-  if (sourceAccessPaused(url)) throw new SourceAccessPausedError();
+export function assertSourceAccess(url: URL, rendered = false): void {
+  if (sourceAccessPaused(url, rendered)) throw new SourceAccessPausedError();
 }

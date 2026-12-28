@@ -2,7 +2,7 @@
 
 [简体中文](editorial-sources.zh-CN.md)
 
-The magazine uses `configs/industry/sources.json`. Of the 86 entries, five are disabled and 81 are enabled. On 28 December 2026 the [offline check](source-policy.md) admitted 76 starting URLs. Access to five enabled BestBlogs bridge feeds remains paused pending permission. Automated collection remains off.
+The magazine uses `configs/industry/sources.json`. Of the 86 entries, five are disabled and 81 are enabled. On 28 December 2026 the [offline check](source-policy.md) admitted 75 starting URLs. Five BestBlogs bridges await permission. The SEC feed awaits verified client identification and a shared request budget. Automated collection remains off.
 
 ## Coverage and discovery
 
@@ -30,7 +30,7 @@ The five Chinese bridges initially returned403 in discovery probes, but later pa
 
 Captured public responses were replayed with external network disabled through the real RSS/HTML/JSON parsers. GitHub release captures used the existing designated CLI account after anonymous requests were rate-limited. All66 enabled sources except one transient failure produced dated entries. On the same captured corpus, the old magazine selection chose8 daily/16 weekly candidates; expanded selection chose30 daily from20 sources and60 weekly from33 sources. These are listing-level measurements, not guarantees of article-body extraction, factual accuracy or final prose counts. The obsolete Mistral URL is excluded from baseline selection and counted only after replacement. Full captures, comparisons and validation records live under DATA_ROOT/ai-editorial/evaluations/source-expansion-20261118, outside Git.
 
-The continuous collector's initial limit is two per source. At most 152 entries could come from the 76 eligible sources on first import. Later runs have no such daily cap. The magazine selects up to 30 daily or 60 weekly candidates and bounds private text per item. Generating an issue uses one Codex call, with a limit of three in 24 hours. Longer packets consume more subscription quota per call. See [magazine operations](magazine.md).
+The continuous collector's initial limit is two per source. At most 150 entries could come from the 75 eligible sources on first import. Later runs have no such daily cap. The magazine selects up to 30 daily or 60 weekly candidates and bounds private text per item. Generating an issue uses one Codex call, with a limit of three in 24 hours. Longer packets consume more subscription quota per call. See [magazine operations](magazine.md).
 
 ## Apply
 
@@ -75,7 +75,7 @@ Run `node scripts/magazine/probe.ts --help` for bounded source diagnostics. The 
 
 ## Structured financial disclosure sources
 
-The [SEC Office of Structured Disclosure announcements](https://www.sec.gov/structureddata/article/announcement.rss) feed adds targeted notices about EDGAR, Inline XBRL, validation and financial-reporting taxonomies. The live guarded reader returned 25 dated entries and extracted 726 characters from the latest staff guidance on viewer rendering. The [SEC developer resources](https://www.sec.gov/about/developer-resources) describe submissions and extracted XBRL JSON APIs for further reporting. Broad company-filing feeds are excluded from this source addition.
+The [SEC Office of Structured Disclosure announcements](https://www.sec.gov/structureddata/article/announcement.rss) feed lists targeted notices about EDGAR, Inline XBRL, validation and financial-reporting taxonomies. Reads are now [paused](source-policy.md). An earlier check returned 25 dated entries and extracted 726 characters from the latest staff guidance on viewer rendering. The [SEC developer resources](https://www.sec.gov/about/developer-resources) describe submissions and extracted XBRL JSON APIs for further reporting. Broad company-filing feeds are excluded from this source addition.
 
 [XBRL International news](https://www.xbrl.org/news/feed/) adds reporting-standard and machine-readable financial-data material. Its native news feed returned HTTP 200 through the existing system proxy and replay yielded 10 dated entries with 9 feed bodies. The latest entries were dated 16 November. The homepage feed contained older posts, so the news archive feed is configured. Direct guarded access still timed out in this check. Topic filtering retains financial-data or AI workflow signals, with the usual source and publisher caps. The source is enabled for future reachable reads without claiming continuous availability.
 

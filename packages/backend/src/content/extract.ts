@@ -5,6 +5,7 @@ import { sql } from "../db.ts";
 import { KeyedCircuit } from "../lib/circuit.ts";
 import { guardedFetch, languageHeaders } from "../lib/http-fetch.ts";
 import { sourceRatePolicy, SourceReadRefusedError } from "../lib/source-rate.ts";
+import { SourceAccessPausedError } from "../lib/source-access.ts";
 import { assertPageContent, UnavailablePageError } from "../lib/page-content.ts";
 import { escapeXml, stripTags } from "../lib/text.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
@@ -67,7 +68,6 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
   const target = new URL(url);
   if (rules.bodyUrlSuffix) target.pathname += rules.bodyUrlSuffix;
   let read: { body: ExtractedBody; pageUrl: string } | null = null;
-  let skipPaidFallback = false;
   const reqHeaders = { accept: ARTICLE_ACCEPT, ...languageHeaders(rules.acceptLanguage) };
   try {
     const res = await guardedFetch(target.href, {
@@ -80,12 +80,9 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
     const landed = res.url || target.href;
     if (/^text\/markdown\b/i.test(type)) {
       const raw = res.text();
-      const blocked = detectBlockedBody(raw, type, target.href, landed, res.status);
-      if (blocked?.status === "blocked") return null;
-      if (!blocked) {
-        const got = extractMarkdownBody(raw, landed);
-        if (got) read = { body: got, pageUrl: landed };
-      }
+      if (detectBlockedBody(raw, type, target.href, landed, res.status)) return null;
+      const got = extractMarkdownBody(raw, landed);
+      if (got) read = { body: got, pageUrl: landed };
     } else if (/^(?:text\/plain|text\/x-(?:diff|patch))\b/i.test(type)) {
       const text = res.text().trim();
       if (text.length < MIN_BODY_CHARS) return null;
@@ -94,27 +91,24 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
       return { html: `<pre>${escapeXml(text)}</pre>`, text, images: [], via: "text" };
     } else if (/html/i.test(type)) {
       const html = res.text();
-      const blocked = detectBlockedBody(html, type, target.href, landed, res.status);
-      if (blocked?.status === "blocked") return null;
-      if (!blocked) {
-        const alt = await fetchAlternateMarkdown(html, landed, {
-          headers: languageHeaders(rules.acceptLanguage),
-          timeoutMs: 20_000,
-          maxBytes: 16 * 1024 * 1024,
-        });
-        if (alt?.status === "blocked") return null;
-        if (alt?.status === "ok") {
-          const got = extractMarkdownBody(alt.text, alt.url, htmlPageMeta(html, landed, rules.utcOffset));
-          if (got) read = { body: got, pageUrl: landed };
-        }
-        if (!read) {
-          const found: PageFindings = {};
-          const got = readable(html, landed, rules, found) ?? extractRscBody(html, landed, rules);
-          if (got) read = { body: got, pageUrl: landed };
-          // The paid rendering leaves the menu out and answers with the page's remaining controls and notices,
-          // which were stored as the article.
-          else if (found.menuOnly) skipPaidFallback = true;
-        }
+      if (detectBlockedBody(html, type, target.href, landed, res.status)) return null;
+      const alt = await fetchAlternateMarkdown(html, landed, {
+        headers: languageHeaders(rules.acceptLanguage),
+        timeoutMs: 20_000,
+        maxBytes: 16 * 1024 * 1024,
+      });
+      if (alt?.status === "blocked") return null;
+      if (alt?.status === "ok") {
+        const got = extractMarkdownBody(alt.text, alt.url, htmlPageMeta(html, landed, rules.utcOffset));
+        if (got) read = { body: got, pageUrl: landed };
+      }
+      if (!read) {
+        const found: PageFindings = {};
+        const got = readable(html, landed, rules, found) ?? extractRscBody(html, landed, rules);
+        if (got) read = { body: got, pageUrl: landed };
+        // The paid rendering leaves the menu out and answers with the page's remaining controls and notices,
+        // which were stored as the article.
+        else if (found.menuOnly) return null;
       }
     } else return null;
   } catch {
@@ -124,7 +118,6 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
   }
   // Outside the page's read: a failure of the store while checking the cover is no unreadable page.
   if (read) return { ...read.body, cover: opts.includeCover === false ? null : await articleCover(read.body.cover ?? null, url, read.pageUrl, opts.sourceId) };
-  if (skipPaidFallback) return null;
   // Jina is paid, and its key is what turns it on (deploy.md): without one an unreadable page has no
   // body, rather than a read that throws and fails the article.
   const host = target.hostname.toLowerCase();
@@ -146,7 +139,7 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
       jinaHostCircuit.recordFailure(host, { itemKey: target.href });
       return null;
     }
-    if (error instanceof BudgetExceededError || error instanceof SourceReadRefusedError) return null;
+    if (error instanceof BudgetExceededError || error instanceof SourceReadRefusedError || error instanceof SourceAccessPausedError) return null;
     throw error;
   }
 }

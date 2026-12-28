@@ -6,7 +6,8 @@
 
 | 来源 | 核查结果与处理 |
 | --- | --- |
-| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) | User-Agent 应注明机构和联系方式。公开上限为所有客户端合计每秒 10 次。优先考虑批量文件和更低的共享预算。本次两个 SEC 主机的 robots 均未得到可用响应，未启用在线接口。 |
+| [SEC EDGAR](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data) | [SEC 官方问答](https://www.sec.gov/about/webmaster-frequently-asked-questions)列出结构化披露 RSS，给出含机构及联系方式的 User-Agent 示例，注明每秒最多 10 次请求。本项目只声明爬虫名和站点链接，尚未核实联系人及各客户端共享的请求预算。两个 SEC 主机均未返回可用的 robots 规则。项目采取保守做法，在受控请求中暂停访问 sec.gov 及其子域，包括该订阅源。本地公告检索不受影响。 |
+| [arXiv 接口条款](https://info.arxiv.org/help/api/tou.html) | RSS 和查询接口等旧版接口共用每 3 秒最多 1 次请求、同时最多 1 个连接的额度，合计所有受控机器。描述性元数据按 CC0 提供。转载全文仍需逐篇核实许可。目录中的定向订阅使用查询接口。 |
 | [上交所](https://www.sse.com.cn/home/legal/)、[深交所](https://www.szse.cn/application/laws/index.html)、[北交所](https://www.bse.cn/application/Licensing_unit.html) | 获取及转发前须核对用途限制和具体数据许可。三个 www 主机的 robots 分别返回 404、空白 200 和 403。均不据此推定自动访问许可。 |
 | [哔哩哔哩](https://open.bilibili.com/agreement/developer-service)、[抖音](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448)、[知乎](https://developer.zhihu.com/content/order-agreement) | 抽查的 www 视频路径未被通用 robots 组禁止。知乎问答路径受限。开发者协议仅适用于获得授权的服务。不自动登录、提取或播放，只用授权本地字幕和笔记。 |
 | [OpenAI News RSS](https://openai.com/news/rss.xml) | [robots 文件](https://openai.com/robots.txt)未禁止被查订阅路径。未确认批量存档或再发布许可。使用本地保存的 RSS 元数据与标题测试。 |
@@ -43,7 +44,7 @@ for (const [host, rows] of shared) console.log(host, rows.length);
 JS
 ```
 
-共有 51 个主机的 76 条配置通过[杂志筛选](../packages/editorial-magazine/backend/selection.ts)。另外 5 条启用项都指向 `wechat2rss.bestblogs.dev`。12 月 28 日复核条款时，仍未确认有单独许可，也未能核实桥接主机的 robots 规则。系统在请求前将这 5 条标为 `paused`，核算来源健康度时分母仍为 81。报告中的 `allowedSources` 只统计通过筛选的起始网址。通过筛选后跳转到该主机，也会标为 `paused`。
+共有 50 个主机的 75 条配置通过[杂志筛选](../packages/editorial-magazine/backend/selection.ts)。12 月 28 日复核时，指向 `wechat2rss.bestblogs.dev` 的 5 条订阅仍未确认单独许可，也未能核实桥接主机的 robots 规则。这 5 条和 1 条 SEC 订阅都在请求前标为 `paused`，核算来源健康度时分母仍为 81。报告中的 `allowedSources` 只统计通过筛选的起始网址。跳转至暂停主机时也会停止。
 
 受控 HTTP 请求每次跳转都在 DNS 解析前[核对主机](../packages/backend/src/lib/source-access.ts)。强制刷新或允许访问私有网络都不会取消暂停。直接指定暂停主机时，程序不会发起 Jina 请求或生成付费回执。直接读取正文后跳转到该主机时，也不会改用渲染服务。测试使用本地模拟响应和临时数据库。第三方服务在外部跟随的跳转无法由本进程核查。
 
@@ -61,9 +62,11 @@ RSS、网页和 JSON 列表在配置未变时可复用 ETag 或 Last-Modified。
 
 直接提取正文失败时，只有已经完整收到的 HTTP 200 HTML 或 Markdown 页面才可能触发付费渲染。网络错误可能掩盖认证要求。遇到拒绝、超时、正文超限、其他状态码或识别出的受限页面时，停止本次直接读取。备用 Markdown 遇到拒绝或网络异常也会停止。详情页读取器可以保留已读到的元数据，正文留空。备用页不存在（404）时仍可使用原页面。
 
-遇到 [Cloudflare 说明的验证页响应头](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)时，在读响应体和跟随跳转前停止信源请求，即使状态码是 200。程序也检查已知登录页、地区限制、防火墙拦截和人机验证提示。这些规则可能漏掉未见页面。渲染服务在创建回执前会先检查目标来源的等待状态。本地模拟的拒绝用例没有触发渲染请求或付费回执。
+遇到 [Cloudflare 说明的验证页响应头](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)时，在读响应体和跟随跳转前停止信源请求，即使状态码是 200。程序也检查已知登录页、地区限制、防火墙拦截和人机验证提示。程序会检查网页标题、第一个一级标题和 Markdown 首行，遇到 `429 Too Many Requests` 等状态提示或已识别的错误页就停止。未见过的页面仍可能漏检。渲染服务在创建回执前会先检查目标来源的等待状态。本地模拟的拒绝用例没有触发渲染请求或付费回执。
 
-队列不覆盖其他进程、图片请求、渲染服务自身的网络活动及已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 检验列表和跳转。用专属测试库运行 `npm test`，通过 `tests/error-page-extraction.test.ts` 和本地模拟服务核对正文读取。
+对 arxiv.org 和各子域的受控读取在本进程内共用一条串行队列，包括跳转和重试。上次响应结束后至少等 3 秒才能开始下一次请求，等待计入原有超时。一个主机返回 429 时，一并暂停其他子域。外部渲染服务无法共用队列，因此不向它提交直接指向 arXiv 的网址。这项本地预防措施覆盖的范围比旧版接口条款更广。启用前仍须核算其他客户端和机器的合计用量。`tests/source-budgets.standalone.test.ts` 只用内存模拟响应。
+
+受控图片请求如指向 arXiv，也会排队。其他图片请求不与列表共用队列。队列不覆盖其他进程、渲染服务自身的网络活动及已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 检验列表和跳转。用专属测试库运行 `npm test`，通过 `tests/error-page-extraction.test.ts` 和本地模拟服务核对正文读取。
 
 关闭定时采集仍可手工预览。预览可能联网或计费。升级保留公众号信源编号和历史回执，停用 Dajiala 采集器。外部推送需单独配置令牌并确认材料授权。离线核查无需令牌或模型密钥。
 

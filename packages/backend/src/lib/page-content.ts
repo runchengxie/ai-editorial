@@ -6,10 +6,15 @@ export class UnavailablePageError extends Error {
   constructor(reason: string) { super(`Unavailable page: ${reason}`); }
 }
 
+/** A status on its own line, not a status mentioned in a report. */
+export function isAccessRefusalLabel(label: string): boolean {
+  return /^(?:(?:error\s*|http\s+)?(?:401|402|403|407|429|451)(?:\s*:?\s*(?:unauthorized|payment required|forbidden|proxy authentication required|too many requests|unavailable for legal reasons))?|access denied|too many requests)$/i.test(label);
+}
+
 /** Match page-level error labels and observed interstitial templates, never keywords in prose. */
 export function assertPageContent(title: string, text: string): void {
   const label = collapseWhitespace(title).split(/\s+[|—–-]\s+/)[0]!;
-  if (/^(?:(?:error\s*)?(?:401|403|404|410|429|500|502|503|504)(?:\s*:?\s*(?:page )?(?:not found|forbidden|unauthorized|gone|too many requests|internal server error|bad gateway|service unavailable|gateway time-?out))?|(?:page )?not found|access denied|just a moment\.{0,3}|attention required!?|security verification)$/i.test(label)) {
+  if (isAccessRefusalLabel(label) || /^(?:(?:error\s*)?(?:404|410|500|502|503|504)(?:\s*:?\s*(?:page )?(?:not found|gone|internal server error|bad gateway|service unavailable|gateway time-?out))?|(?:page )?not found|just a moment\.{0,3}|attention required!?|security verification)$/i.test(label)) {
     throw new UnavailablePageError(title);
   }
   const lead = collapseWhitespace(text);

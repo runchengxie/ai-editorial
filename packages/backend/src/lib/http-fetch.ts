@@ -1,11 +1,15 @@
 // Outbound HTTP for collectors, the image proxy and the paid APIs: SSRF guard, routing, limits.
 import net from "node:net";
-import { addAbortListener } from "node:events";
+import { withinDeadline } from "./request-queue.ts";
+import { arxivHost } from "./source-access.ts";
+import { sourceRatePolicy } from "./source-rate.ts";
 import { Agent, Pool, ProxyAgent, errors, fetch as undiciFetch, getGlobalDispatcher, type Dispatcher } from "undici";
 import { config } from "../config.ts";
 import { assertPublicUrl, guardedLookup } from "./url.ts";
 import { createEgressProxy, createEgressResolver, OUTBOUND_HTTP_OPTIONS } from "./egress-proxy.ts";
 import { DEPLOYMENT, SITE } from "@aihot/site";
+
+export { withinDeadline };
 
 /**
  * Where a request leaves the host. "egress" (collection, bodies, images and other public data) goes
@@ -302,7 +306,9 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
     });
     let releasePolicy: (() => void) | undefined;
     try {
-      if (opts.ratePolicy) releasePolicy = await opts.ratePolicy.reserve(url.origin, signal);
+      // A non-listing caller (or a redirect) can also reach the shared arXiv service.
+      const ratePolicy = opts.ratePolicy ?? (arxivHost(url) ? sourceRatePolicy(initialOrigin, "listing") : undefined);
+      if (ratePolicy) releasePolicy = await ratePolicy.reserve(url.origin, signal);
       url = await check(url.href).catch((error: unknown) => {
         if (hop === 0 && opts.beforeSendError) opts.beforeSendError(error);
         throw error;
@@ -328,7 +334,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       }) : agent;
       const send = (dispatcher: Dispatcher | undefined) => {
         // Another feed can be refused while this one waits for DNS or a connection.
-        opts.ratePolicy?.check(url.origin);
+        ratePolicy?.check(url.origin);
         return undiciFetch(url, {
           method,
           headers: Object.fromEntries(headers),
@@ -360,7 +366,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       // Honor refusal headers even if reading the response later fails or exceeds the byte limit.
       let held: boolean | undefined;
       try {
-        held = opts.ratePolicy?.hold(url.origin, res.status, res.headers as unknown as Headers, redirect);
+        held = ratePolicy?.hold(url.origin, res.status, res.headers as unknown as Headers, redirect);
       } catch (error) {
         // A cancelled stream must not replace the original refusal with a transport error.
         await res.body?.cancel().catch(() => {});
@@ -410,19 +416,6 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       releasePolicy?.();
       release();
     }
-  }
-}
-
-/** Bound the wait for DNS or a queue slot. Callers send only after a successful wait. */
-export async function withinDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  let subscription: ReturnType<typeof addAbortListener> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
-      subscription = addAbortListener(signal, () => reject(signal.reason));
-    })]);
-  } finally {
-    subscription?.[Symbol.dispose]();
   }
 }
 
