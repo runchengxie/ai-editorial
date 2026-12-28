@@ -20,6 +20,8 @@ The workbench owns the private [claim history](docs/company-events.md) and [fili
 
 The administrator's company evidence page reads `company-events.review.v1` only in the browser. Keep excerpts and notes out of HTTP requests, browser storage, research exports and published pages. Preserve the common history digest and test cutoff parity with the SQLite ledger in the standalone and web suites.
 
+For changes to social replay, run `node --test packages/editorial-workbench/tests/social-handoff.ts` with `SOCIAL_MEDIA_RESEARCH_CHECKOUT` set to a trusted checkout of the [offline producer](https://github.com/runchengxie/social-media-research). Record both revisions. Keep platform versions separate from URL-level discussion counts and editorial evidence.
+
 ## Stable safety and architecture rules
 
 - The dynamic web frontend reaches the backend over HTTP only. Dynamic public outlets read through `packages/backend/src/publication/`; the magazine has a separate sanitized, versioned public projection. Validate provider and consumer together when changing either contract.

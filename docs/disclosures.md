@@ -29,6 +29,14 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 
 For offline matching evaluation only, add `--pairs labels.json` to the first command with human judgments such as `[{"left":"notice-1","right":"notice-2","same":false}]`. The audit counts false merges, missed merges and unresolved pairs separately. Never use evaluation labels as historical features.
 
+### Replay social versions across platforms
+
+Use the full `social-snapshots.v1` export from [Social media research](https://github.com/runchengxie/social-media-research/tree/f4600b3fa3a2b998ec9603545ff63c63508497ac). The producer owns local files and platform versions. Research Desk resolves their attribution at the cutoff. A version is identified by platform, exact source URL and version number. Duplicate observations at the same instant can use different offsets. Conflicting copies of one version or reversed observation times within a stream stop the review.
+
+Each active URL adds at most one mention even if a feed and a note both report it. The platform list retains both channels. A deletion removes that platform's mention and preserves the last known attribution if the deletion omitted it. Missing dates do not establish historical visibility. A cycle or competing origins for a cited URL produce `check_social_attribution`. Unresolved paths contribute neither mentions nor independent sources. Only E1 evidence can change dispute status.
+
+Set `SOCIAL_MEDIA_RESEARCH_CHECKOUT` to a trusted absolute checkout with Python 3.11+ (`PYTHON` overrides `python3`). Run `node --test packages/editorial-workbench/tests/social-handoff.ts` in Research Desk. It creates temporary fictional notes, RSS, SRT and VTT files and invokes the offline exporter. Across four cutoffs, mentions progress from 0 to 1 to 2 and back to 1, with one independent source throughout. The test needs no login and provides no evidence of live platform access.
+
 ### Check an RSS snapshot against the cutoff
 
 Use the original item link as the comparison URL. On 27 December 2026, the four entries in one manually saved [reader feed](https://runchengxie.com/research-desk-pages/feed.xml) still linked to the earlier site address. S1 preserved their links, titles, dates and first observation. Repeating the snapshot added zero versions. E4 found no mentions one millisecond before observation and one per exact link at observation. Substituting the new site address matched none. Verify any redirects and attribution separately before declaring a shared source.

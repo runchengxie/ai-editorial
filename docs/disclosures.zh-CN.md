@@ -29,6 +29,14 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 
 离线评估匹配时，第一条命令可加 `--pairs labels.json`，传入人工判定，例如 `[{"left":"notice-1","right":"notice-2","same":false}]`。audit 分别统计误合并、漏合并和无法确认的配对。不得将评估标签用于历史特征。
 
+### 跨平台重放社媒版本
+
+使用[社媒研究工具](https://github.com/runchengxie/social-media-research/tree/f4600b3fa3a2b998ec9603545ff63c63508497ac)的完整 `social-snapshots.v1` 导出。该工具管理本地原件和平台版本，Research Desk 在指定时点核对转载关系。一个版本由平台、原网址和版本号共同确定。同一时刻可以用不同的时区偏移表示。若同一版本的记录互相冲突，或同一平台同一网址的观察时间随版本倒退，程序会停止核对。
+
+笔记和订阅同时指向一个网址，讨论数只加一，平台列表保留两者。删除记录只取消对应平台的提及，未注明出处时保留上次已知的转载关系。缺时间的内容不参与重放。引用的链接存在循环转载或多个相互矛盾的出处时，待核项中会出现 `check_social_attribution`。无法确定出处的链条不计入讨论数或独立来源数。只有 E1 证据能改变争议状态。
+
+将 `SOCIAL_MEDIA_RESEARCH_CHECKOUT` 设为可信的社媒工具仓库绝对路径，使用 Python 3.11 或更高版本。默认执行 `python3`，也可通过 `PYTHON` 指定解释器。在 Research Desk 中运行 `node --test packages/editorial-workbench/tests/social-handoff.ts`。测试会生成临时模拟笔记、RSS、SRT 和 VTT，调用离线导出程序。四个截止时间的讨论数依次为 0、1、2、1，独立来源始终为 1。测试无需登录，不能证明已接入真实平台。
+
 ### 用 RSS 快照核对截止时间
 
 按条目原链接比对。2026 年 12 月 27 日手工保存的[阅读站 RSS](https://runchengxie.com/research-desk-pages/feed.xml) 里，4 个链接仍指向旧站。S1 保留了链接、标题、条目日期和首次观察时间。重复导入新增零版。E4 在首次观察前 1 毫秒查到零次提及，观察时刻按原链接各查到一次。换成新站地址，4 个都无法匹配。认定同源前还需核对跳转和转载关系。

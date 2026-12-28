@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { queryClaims } from "./company-events.ts";
-import { attention, disclosures, diligence } from "./disclosures.ts";
+import { discussionAt, disclosures, diligence } from "./disclosures.ts";
 
 const url = z.url({ protocol: /^https$/ }).refine((s) => {
   const u = new URL(s);
@@ -70,13 +70,16 @@ export function timeline(
 ) {
   const filings = disclosures(catalog, { issuer, asOf });
   const rows = queryClaims(db, { issuer, asOf }).results;
+  const discussion = discussionAt(social, asOf);
   const events = rows
     .map((row) => {
       const sources = [...new Set(row.evidence.map((e) => e.source))];
+      const { counts, unresolved } = discussion(sources);
       const missing = filings.filter(
         (f) => f.claims.includes(row.id) && f.body === "missing",
       );
       const questions = [
+        ...(unresolved ? ["check_social_attribution"] : []),
         ...row.disputed_fields.map((field) => "dispute:" + field),
         ...missing.map((f) => "missing_body:" + f.id),
         ...(!row.event ? ["event_date_unknown"] : []),
@@ -91,7 +94,7 @@ export function timeline(
           .filter((f) => f.claims.includes(row.id))
           .map((f) => f.id),
         status: row.disputed_fields.length ? "disputed" : "reported",
-        ...attention(social, sources, asOf),
+        ...counts,
       };
     })
     .sort((a, b) => a.row.available!.localeCompare(b.row.available!));

@@ -288,11 +288,65 @@ const post = z.object({
   source: z.string().min(1).max(4000),
   version: z.int().positive(),
   origin: z.string().min(1).max(4000).nullable(),
-  published: stamp.nullable(),
-  first_seen: stamp,
+  published: stamp.transform(Date.parse).nullable(),
+  first_seen: stamp.transform(Date.parse),
   deleted: z.boolean(),
+  file_sha256: sha.nullable().optional(),
+  segments: z
+    .array(
+      z.object({
+        start_ms: z.int().nonnegative().nullable(),
+        end_ms: z.int().nonnegative().nullable(),
+        text: z.string(),
+      }),
+    )
+    .optional(),
 });
-export function attention(input: unknown, sources: string[], asOf: string) {
+type Post = z.infer<typeof post>;
+type Link = { origins: Set<string>; platforms: Set<string> };
+
+function visibleLinks(records: Post[], end: number) {
+  // S1 numbers versions per (platform, URL). RSS may also list a native post.
+  const streams = new Map<string, Map<number, Post>>();
+  for (const p of records) {
+    if (p.first_seen > end || (!p.deleted && p.published === null)) continue;
+    if (p.published !== null && p.published > p.first_seen)
+      throw Error("invalid time");
+    const id = JSON.stringify([p.platform, p.source]);
+    const stream = streams.get(id) ?? new Map<number, Post>();
+    const prior = stream.get(p.version);
+    if (prior && JSON.stringify(prior) !== JSON.stringify(p))
+      throw Error("conflict");
+    stream.set(p.version, p);
+    streams.set(id, stream);
+  }
+  const links = new Map<string, Link>();
+  for (const stream of streams.values()) {
+    const revisions = [...stream.values()].sort(
+      (a, b) => a.version - b.version,
+    );
+    let seen = -Infinity;
+    let origin: string | null = null;
+    for (const revision of revisions) {
+      if (revision.first_seen <= seen) throw Error("ambiguous chronology");
+      seen = revision.first_seen;
+      // A tombstone often carries no attribution. Keep the last known link.
+      if (!revision.deleted || revision.origin) origin = revision.origin;
+    }
+    const row = revisions.at(-1)!;
+    const link = links.get(row.source) ?? {
+      origins: new Set<string>(),
+      platforms: new Set<string>(),
+    };
+    if (origin) link.origins.add(origin);
+    if (!row.deleted) link.platforms.add(row.platform);
+    links.set(row.source, link);
+  }
+  return links;
+}
+
+// Build one index per cutoff and reuse it for all claims in the timeline.
+export function discussionAt(input: unknown, asOf: string) {
   const { records, outages } = z
     .object({
       schema: z.literal("social-snapshots.v1"),
@@ -301,54 +355,77 @@ export function attention(input: unknown, sources: string[], asOf: string) {
     })
     .parse(input);
   const end = Date.parse(stamp.parse(asOf));
-  const latest = new Map<string, z.infer<typeof post>>();
-  for (const p of records) {
-    if (Date.parse(p.first_seen) > end || (!p.deleted && !p.published))
-      continue;
-    if (p.published && Date.parse(p.published) > Date.parse(p.first_seen))
-      throw Error("invalid time");
-    const old = latest.get(p.source);
-    if (
-      old &&
-      old.version === p.version &&
-      JSON.stringify(old) !== JSON.stringify(p)
-    )
-      throw Error("conflict");
-    if (!old || old.version < p.version) latest.set(p.source, p);
-  }
-  // An archived E1 citation exists even if the social export omits the
-  // original. Resolve attribution once per node. Cycles have no known root.
+  const links = visibleLinks(records, end);
+  const unavailable = outages.filter(
+    (o) => Date.parse(o.first_seen) <= end,
+  ).length;
   const resolved = new Map<string, string | null>();
-  function root(source: string) {
+  function root(source: string): string | null {
     let at = source;
     const path = new Set<string>();
     while (!resolved.has(at)) {
-      if (path.has(at)) {
+      const origins = links.get(at)?.origins;
+      if (path.has(at) || (origins && origins.size > 1)) {
         resolved.set(at, null);
         break;
       }
       path.add(at);
-      const origin = latest.get(at)?.origin;
-      if (!origin) {
+      if (!origins?.size) {
+        // The cited original may never have appeared in the social archive.
         resolved.set(at, at);
         break;
       }
-      at = origin;
+      at = origins.values().next().value!;
     }
-    const result = resolved.get(at)!;
+    const result = resolved.get(at) ?? null;
     for (const node of path) resolved.set(node, result);
     return result;
   }
-  const roots = new Set(sources.map(root).filter((r) => r !== null));
-  const posts = [...latest.values()].filter((p) => {
-    if (p.deleted || !p.published) return false;
-    const origin = root(p.source);
-    return origin !== null && roots.has(origin);
-  });
-  return {
-    independent_sources: roots.size,
-    mentions: posts.length,
-    platforms: [...new Set(posts.map((p) => p.platform))].sort(),
-    outages: outages.filter((o) => Date.parse(o.first_seen) <= end).length,
+
+  const totals = new Map<
+    string,
+    { mentions: number; platforms: Set<string> }
+  >();
+  for (const [source, link] of links) {
+    if (!link.platforms.size) continue;
+    const origin = root(source);
+    if (origin === null) continue;
+    const group = totals.get(origin) ?? {
+      mentions: 0,
+      platforms: new Set<string>(),
+    };
+    group.mentions++;
+    for (const platform of link.platforms) group.platforms.add(platform);
+    totals.set(origin, group);
+  }
+  return (sources: string[]) => {
+    const roots = new Set<string>();
+    let unresolved = false;
+    for (const source of sources) {
+      const origin = root(source);
+      if (origin === null) unresolved = true;
+      else roots.add(origin);
+    }
+    const platforms = new Set<string>();
+    let mentions = 0;
+    for (const origin of roots) {
+      const group = totals.get(origin);
+      if (!group) continue;
+      mentions += group.mentions;
+      for (const platform of group.platforms) platforms.add(platform);
+    }
+    return {
+      unresolved,
+      counts: {
+        independent_sources: roots.size,
+        mentions,
+        platforms: [...platforms].sort(),
+        outages: unavailable,
+      },
+    };
   };
+}
+
+export function attention(input: unknown, sources: string[], asOf: string) {
+  return discussionAt(input, asOf)(sources).counts;
 }

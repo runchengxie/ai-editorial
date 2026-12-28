@@ -277,6 +277,180 @@ const post = {
   deleted: false,
 };
 const social = { schema: "social-snapshots.v1", records: [post], outages: [] };
+
+test("platform versions are independent but an exact URL only adds one mention", () => {
+  // Same article in a downloaded note and the title in an RSS snapshot.
+  const note = { ...post, platform: "zhihu", file_sha256: "1".repeat(64) };
+  const feed = { ...post, file_sha256: "2".repeat(64) };
+  const edit = {
+    ...note,
+    version: 2,
+    first_seen: later,
+    file_sha256: "3".repeat(64),
+  };
+  const copy = {
+    ...post,
+    source: "copy",
+    origin: note.source,
+    platform: "douyin",
+    first_seen: later,
+  };
+  const records = [
+    edit,
+    note,
+    feed,
+    copy,
+    note,
+    { ...feed, first_seen: "2026-01-02T08:00:00+08:00" },
+  ];
+  const before = {
+    independent_sources: 1,
+    mentions: 1,
+    platforms: ["rss", "zhihu"],
+    outages: 0,
+  };
+  assert.deepEqual(
+    attention({ ...social, records }, [note.source], seen),
+    before,
+  );
+  const expected = {
+    ...before,
+    mentions: 2,
+    platforms: ["douyin", "rss", "zhihu"],
+  };
+  assert.deepEqual(
+    attention({ ...social, records }, [note.source, "copy"], later),
+    expected,
+  );
+  assert.deepEqual(
+    attention(
+      { ...social, records: records.toReversed() },
+      [note.source],
+      later,
+    ),
+    expected,
+  );
+  const removed = {
+    ...feed,
+    version: 2,
+    first_seen: later,
+    published: null,
+    deleted: true,
+  };
+  assert.deepEqual(
+    attention(
+      { ...social, records: [...records, removed] },
+      [note.source],
+      later,
+    ),
+    { ...expected, platforms: ["douyin", "zhihu"] },
+  );
+});
+
+test("a tombstone cannot turn a known repost into independent evidence", () => {
+  const copy = {
+    ...post,
+    source: "copy",
+    origin: post.source,
+    platform: "douyin",
+  };
+  const removed = {
+    ...copy,
+    deleted: true,
+    version: 2,
+    origin: null,
+    published: null,
+    first_seen: later,
+  };
+  const history = { ...social, records: [post, removed, copy] };
+  const sources = [post.source, "copy"];
+  assert.equal(attention(history, sources, seen).mentions, 2);
+  assert.deepEqual(attention(history, sources, later), {
+    independent_sources: 1,
+    mentions: 1,
+    platforms: ["rss"],
+    outages: 0,
+  });
+});
+
+test("contradictory attribution, missing publication times and outages cannot create support", (t) => {
+  const cited = { ...post, origin: "original" };
+  const note = {
+    ...post,
+    platform: "zhihu",
+    origin: "elsewhere",
+    first_seen: later,
+  };
+  const unknown = {
+    ...note,
+    platform: "douyin",
+    first_seen: seen,
+    published: null,
+  };
+  const input = {
+    ...social,
+    records: [cited, unknown, note],
+    outages: [{ first_seen: later }],
+  };
+  assert.deepEqual(attention(input, [post.source], seen), {
+    independent_sources: 1,
+    mentions: 1,
+    platforms: ["rss"],
+    outages: 0,
+  });
+  assert.deepEqual(attention(input, [post.source], later), {
+    independent_sources: 0,
+    mentions: 0,
+    platforms: [],
+    outages: 1,
+  });
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  appendClaims(db, batch);
+  const earlier = timeline(db, catalog, input, "A", seen).events[0]!;
+  const current = timeline(db, catalog, input, "A", later).events[0]!;
+  assert.ok(!earlier.questions.includes("check_social_attribution"));
+  assert.ok(current.questions.includes("check_social_attribution"));
+  assert.equal(current.status, "reported");
+  assert.deepEqual(current.row, earlier.row);
+});
+
+test("a newer revision cannot hide a collision or reverse observation order", () => {
+  const revision = { ...post, first_seen: later, version: 2 };
+  const check = (records: unknown[]) =>
+    attention({ ...social, records }, [post.source], later);
+  assert.throws(
+    () => check([post, revision, { ...post, origin: "changed" }]),
+    /conflict/,
+  );
+  assert.throws(
+    () =>
+      check([
+        { ...post, file_sha256: "a".repeat(64) },
+        { ...post, file_sha256: "b".repeat(64) },
+      ]),
+    /conflict/,
+  );
+  const caption = (text: string) => ({
+    ...post,
+    segments: [{ start_ms: 10, end_ms: 20, text }],
+  });
+  assert.throws(
+    () => check([caption("sample"), caption("system")]),
+    /conflict/,
+  );
+  assert.throws(() => check([post, { ...post, version: 2 }]), /chronology/);
+  assert.throws(
+    () =>
+      check([
+        { ...post, first_seen: later },
+        { ...post, version: 2 },
+      ]),
+    /chronology/,
+  );
+  assert.throws(() => check([{ ...post, published: later }]), /invalid time/);
+});
+
 test("ten copies add attention only, later disputes do not rewrite history", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
