@@ -14,6 +14,7 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { extractArticleBody, extractFromUrl, isSignInRedirect, isSignInUrl, readable, resetJinaFallbackCircuit } from "@aihot/backend/content/extract";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { jinaRead } from "@aihot/backend/providers/jina";
+import { fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { collectSource } from "@aihot/backend/sources/collect";
 import { fetchDetail, fetchWebList } from "@aihot/backend/sources/web-list";
@@ -233,6 +234,112 @@ test("a paused bridge cannot start a renderer request or a receipt, including af
     agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, "never rendered");
     assert.equal(await extractFromUrl("https://source.invalid/page", subject), null);
     await assert.rejects(jinaRead(bridge + "/held", { purpose: "source_listing", subject }), /Source access paused/);
+    assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+    assert.equal(agent.pendingInterceptors().length, 2);
+  } finally {
+    setGlobalDispatcher(previous);
+    await agent.close();
+  }
+});
+
+test("article refusals stop before rendering, receipt creation or a throttled redirect", async () => {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  const subject = `article:${T}:refusal`;
+  const rendered: string[] = [];
+  let followed = 0;
+  try {
+    agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, (req) => {
+      rendered.push(req.path);
+      return readerPages.valid!;
+    }).persist();
+    for (const code of [401, 402, 403, 404, 407, 410, 429, 451, 502, 503]) {
+      const host = `https://refused-${code}.invalid`;
+      agent.get(host).intercept({ path: "/" }).reply(code, "No");
+      await extractFromUrl(host, subject);
+    }
+    agent.get("https://transport.invalid").intercept({ path: "/" }).replyWithError(new Error("connection lost"));
+    await extractFromUrl("https://transport.invalid/", subject);
+    agent.get("https://challenge.invalid").intercept({ path: "/" }).reply(200, "<html>Wait</html>",
+      { headers: { "content-type": "text/html", "cf-mitigated": "challenge" } });
+    await extractFromUrl("https://challenge.invalid/", subject);
+    const redirect = agent.get("https://redirect.invalid");
+    redirect.intercept({ path: "/" }).reply(302, "", { headers: { "retry-after": "150", location: "/later" } });
+    redirect.intercept({ path: "/later" }).reply(200, () => { followed++; return "short"; });
+    await extractFromUrl("https://redirect.invalid/", subject);
+    const unavailable = agent.get("https://busy.invalid");
+    unavailable.intercept({ path: "/" }).reply(502, "Busy", { headers: { "retry-after": "90" } });
+    await extractFromUrl("https://busy.invalid/", subject);
+    const oversized = agent.get("https://large.invalid");
+    oversized.intercept({ path: "/" }).reply(403, "x".repeat(16 * 1024 * 1024 + 1));
+    await extractFromUrl("https://large.invalid/", subject);
+    assert.deepEqual({ rendered, followed }, { rendered: [], followed: 0 });
+    assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+    await assert.rejects(fetchListing("https://busy.invalid/feed"), /cooldown/);
+  } finally {
+    setGlobalDispatcher(previous);
+    await agent.close();
+    resetJinaFallbackCircuit();
+  }
+});
+
+test("direct and alternate access walls cannot trigger a renderer or substitute article", async () => {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  const subject = `article:${T}:walls`;
+  const readers: string[] = [];
+  const bodies: string[] = [];
+  const wall = "<html><head><title>Request blocked</title></head><body>Access denied</body></html>";
+  const shell = '<html><head><link rel="alternate" type="text/markdown" href="/copy.md"></head><body>Short shell</body></html>';
+  try {
+    agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, (req) => {
+      readers.push(req.path);
+      return readerPages.valid!;
+    }).persist();
+    for (const kind of ["html", "markdown", "alt-403", "alt-407", "alt-429", "alt-html", "alt-text", "alt-delay"]) {
+      const origin = `https://${kind}.invalid`;
+      const site = agent.get(origin);
+      const alternate = kind.startsWith("alt-");
+      const markdown = kind === "markdown";
+      site.intercept({ path: "/" }).reply(200, alternate ? shell : markdown ? "Request blocked" : wall,
+        { headers: { "content-type": markdown ? "text/markdown" : "text/html" } });
+      if (kind === "alt-delay") {
+        site.intercept({ path: "/copy.md" }).reply(503, "Unavailable", { headers: { "retry-after": "100" } });
+      } else if (alternate) {
+        const status = Number(kind.slice(4)) || 200;
+        site.intercept({ path: "/copy.md" }).reply(status, kind === "alt-html" ? wall : "Request blocked",
+          { headers: { "content-type": kind === "alt-html" ? "text/html" : "text/markdown" } });
+      }
+      if (await extractFromUrl(origin, subject)) bodies.push(kind);
+    }
+    assert.deepEqual({ readers, bodies }, { readers: [], bodies: [] });
+    assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
+  } finally {
+    setGlobalDispatcher(previous);
+    await agent.close();
+    resetJinaFallbackCircuit();
+  }
+});
+
+test("a listing cooldown also stops article and paid reads before any request", async () => {
+  const previous = getGlobalDispatcher();
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  setGlobalDispatcher(agent);
+  const subject = `article:${T}:limited`;
+  const origin = "https://limited-articles.invalid";
+  try {
+    const site = agent.get(origin);
+    site.intercept({ path: "/feed" }).reply(429, "", { headers: { "retry-after": "120" } });
+    site.intercept({ path: "/page" }).reply(200, "short");
+    agent.get(base).intercept({ path: /\/reader\/.*/ }).reply(200, readerPages.valid!);
+    assert.equal((await fetchListing(origin + "/feed")).status, 429);
+    assert.equal(await extractFromUrl(origin + "/page", subject), null);
+    await assert.rejects(jinaRead(origin + "/page", { purpose: "source_detail", subject }), /cooldown/);
     assert.equal((await sql`SELECT id FROM receipts WHERE subject = ${subject}`).length, 0);
     assert.equal(agent.pendingInterceptors().length, 2);
   } finally {

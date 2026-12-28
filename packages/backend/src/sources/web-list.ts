@@ -462,7 +462,8 @@ export async function fetchDetail(url: string, source: SourceRow, need: DetailNe
     const rules = pageRules(source.config);
     try {
       const alt = html ? await fetchAlternateMarkdown(html, page.url, { headers: languageHeaders(rules.acceptLanguage), timeoutMs: 20_000 }) : null;
-      if (alt?.status === "ok" && !detectBlockedBody(alt.text, alt.contentType, alt.askedUrl, alt.url, 200)) {
+      if (alt?.status === "blocked") return { ...date, title, summary, body: null };
+      if (alt?.status === "ok") {
         body = extractMarkdownBody(alt.text, alt.url, htmlPageMeta(html!, page.url, rules.utcOffset));
       }
       if (!body) body = readableDocument(page.document, page.url, rules);

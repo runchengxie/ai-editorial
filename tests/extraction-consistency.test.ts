@@ -234,7 +234,10 @@ test("a give-up after the renderer broke keeps the renderer's error", async () =
   process.env.JINA_BASE_URL = jina.url;
   await sql`UPDATE budgets SET per_minute=1000,per_hour=1000,per_day=1000 WHERE service='jina'`;
   try {
-    const { articleId } = await upsertMaterial({ sourceId, url: `http://127.0.0.1:1/renderer-${tag()}`, title: "Renderer down", via: "fetch" });
+    // A successfully received empty HTML shell permits rendering. A connection failure does not.
+    reset(1, true);
+    hold.release.open();
+    const { articleId } = await upsertMaterial({ sourceId, url: `${base}/renderer-${tag()}`, title: "Renderer down", via: "fetch" });
     await sql`UPDATE articles SET processing_attempts = 2 WHERE id = ${articleId}`;
     await registerExtractionJobs(await getBoss());
     await queueProcessing(articleId);

@@ -6,6 +6,7 @@ import { after, mock, test } from "node:test";
 import timersPromises from "node:timers/promises";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
+import { fetchWebPage } from "@aihot/backend/content/web-page";
 import { setOriginConcurrencyLimit } from "@aihot/backend/lib/http-fetch";
 import { fetchListing } from "@aihot/backend/sources/listing-fetch";
 import { fetchRss } from "@aihot/backend/sources/rss";
@@ -52,6 +53,48 @@ const source = (kind: string, config: Record<string, unknown>, cursor: SourceRow
   ({ id: "listing-retry", kind, config, cursor, participation_mode: "editorial" }) as SourceRow;
 const dropped = (message = "Client network socket disconnected before secure TLS connection was established") =>
   Object.assign(new Error(message), { code: "ECONNRESET" });
+
+test("an explicit challenge response cannot supply a feed or redirect to another read", async () => {
+  const headers = { "cf-mitigated": "challenge", "content-type": "text/html" };
+  const site = mockAgent.get(origin);
+  site.intercept({ path: "/challenge" }).reply(200, xml, { headers });
+  site.intercept({ path: "/challenge-hop" }).reply(302, "", { headers: { ...headers, location: "/not-contacted" } });
+  site.intercept({ path: "/not-contacted" }).reply(200, xml);
+  await assert.rejects(fetchListing(origin + "/challenge"), /challenge/i);
+  await assert.rejects(fetchListing(origin + "/challenge-hop"), /challenge/i);
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/not-contacted"));
+});
+
+test("a blocked web page never follows an alternate and denied copies keep their refusal status", async () => {
+  const site = mockAgent.get(origin);
+  const headers = { "content-type": "text/html" };
+  const link = '<link rel="alternate" type="text/markdown" href="/guarded-copy">';
+  site.intercept({ path: "/wall" }).reply(200, `<html><head><title>Request blocked</title>${link}</head></html>`, { headers });
+  site.intercept({ path: "/guarded-copy" }).reply(200, "unreachable");
+  const wall = await fetchWebPage(origin + "/wall");
+  assert.equal(wall.status, "blocked");
+  assert.ok(mockAgent.pendingInterceptors().some(i => i.path === "/guarded-copy"));
+  for (const [code, reason] of [[401, "login_redirect"], [403, "waf"], [451, "geo_block"]] as const) {
+    const html = `<html><head>${link.replace("guarded-copy", "copy-" + code)}</head></html>`;
+    site.intercept({ path: "/shell-" + code }).reply(200, html, { headers });
+    site.intercept({ path: "/copy-" + code }).reply(code, "");
+    const result = await fetchWebPage(origin + "/shell-" + code);
+    assert.equal(result.status, "blocked");
+    assert.equal(result.blockKind, reason);
+    assert.equal(result.httpStatus, code);
+  }
+});
+
+test("detail metadata survives a refused alternate without keeping a substitute body", async () => {
+  const page = `<html><head><title>Report</title><link rel="alternate" type="text/markdown" href="/refused.md"></head>
+    <body><article><h1>Report</h1><p>${"A detailed report on the local market. ".repeat(18)}</p></article></body></html>`;
+  mockAgent.get(origin).intercept({ path: "/with-copy" }).reply(200, page, { headers: { "content-type": "text/html" } });
+  mockAgent.get(origin).intercept({ path: "/refused.md" }).reply(403, "No");
+  const result = await fetchDetail(origin + "/with-copy", source("rss", { detail: { titleSelector: "h1" } }),
+    { title: true, date: false, summary: false, body: true });
+  assert.equal(result.title, "Report");
+  assert.equal(result.body, null);
+});
 
 test("RSS, HTML and JSON listings recover from a dropped connection, a second drop fails", async () => {
   for (const [kind, path, body] of [

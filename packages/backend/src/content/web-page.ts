@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { gunzip as gunzipCb, gzip as gzipCb } from "node:zlib";
 import { config } from "../config.ts";
 import { guardedFetch, type EgressRoute, type GuardedResponse } from "../lib/http-fetch.ts";
+import { sourceRatePolicy, SourceReadRefusedError } from "../lib/source-rate.ts";
 import { sha256 } from "../lib/ids.ts";
 import { assertPageContent, contentDocument, UnavailablePageError } from "../lib/page-content.ts";
 import { collapseWhitespace, decodeEntities, escapeXml, htmlBlockText, stripTags } from "../lib/text.ts";
@@ -103,8 +104,7 @@ export type AlternateMarkdownResult =
 
 /**
  * Fetches a same-host `<link rel="alternate" type="text/markdown">` document when present.
- * Preserves hard access blocks (HTTP 401/451, login redirects, fake-200 HTML/Markdown CAPTCHA/geo walls)
- * so callers can skip paid Jina fallback instead of treating a blocked alternate as missing.
+ * Keep refusals distinct from missing alternatives. Callers must stop on a refusal.
  */
 export async function fetchAlternateMarkdown(
   html: string,
@@ -119,27 +119,27 @@ export async function fetchAlternateMarkdown(
       timeoutMs: opts.timeoutMs ?? DIRECT_TIMEOUT_MS,
       maxBytes: opts.maxBytes ?? DIRECT_MAX_BYTES,
       redirectPolicy: "same-origin",
+      ratePolicy: sourceRatePolicy(new URL(alt).origin, "article"),
       ...(opts.route ? { route: opts.route } : {}),
     });
     if (md.status !== 200) {
       const failure = classifyHttpFailure(md, alt, opts);
-      if (failure.status === "blocked" && (failure.blockKind === "captcha" || failure.blockKind === "login_redirect" || failure.blockKind === "geo_block")) {
-        return { status: "blocked", blocked: failure };
-      }
+      if (failure.status === "blocked") return { status: "blocked", blocked: failure };
       return null;
     }
     const mdType = (md.headers.get("content-type") ?? "").toLowerCase();
     const mdText = md.text();
     const landed = md.url || alt;
     const blocked = detectBlockedBody(mdText, mdType, alt, landed, md.status, opts);
-    if (blocked && blocked.status === "blocked" && (blocked.blockKind === "captcha" || blocked.blockKind === "login_redirect" || blocked.blockKind === "geo_block")) {
-      return { status: "blocked", blocked };
-    }
+    if (blocked?.status === "blocked") return { status: "blocked", blocked };
+    if (blocked) return null;
     if (mdText.trim() && !mdType.includes("text/html") && !/^\s*<(?:!doctype\s+html|html\b)/i.test(mdText)) {
       return { status: "ok", text: mdText, contentType: mdType || "text/markdown", url: landed, askedUrl: alt };
     }
-  } catch {
-    // Alternate markdown unavailable; caller retains the HTML already fetched.
+  } catch (error) {
+    // Transport failures can conceal an authentication challenge. Stop this read.
+    const stopped = stoppedPage(error, alt);
+    return { status: "blocked", blocked: stopped ?? { status: "error", reason: "Alternate read stopped", httpStatus: null, url: alt } };
   }
   return null;
 }
@@ -732,6 +732,20 @@ export function classifyDirectBody(
   };
 }
 
+function stoppedPage(error: unknown, url: string): BlockedOrErrorResult | null {
+  if (!(error instanceof SourceReadRefusedError)) return null;
+  const { status, message: reason } = error;
+  if (error.challenge) return { status: "blocked", blockKind: "captcha", reason, httpStatus: status, url };
+  return status === null ? { status: "error", reason, httpStatus: null, url } : statusFailure(status, url);
+}
+
+function statusFailure(status: number, url: string): BlockedOrErrorResult {
+  if (status === 401) return { status: "blocked", blockKind: "login_redirect", reason: "HTTP 401 需登录访问", httpStatus: status, url };
+  if (status === 451) return { status: "blocked", blockKind: "geo_block", reason: "HTTP 451 地区限制", httpStatus: status, url };
+  if (status === 403 || status === 429) return { status: "blocked", blockKind: "waf", reason: `HTTP ${status}`, httpStatus: status, url };
+  return { status: "error", reason: `HTTP ${status}`, httpStatus: status, url };
+}
+
 /** Classifies a non-200 HTTP response into blocked (captcha / geo / waf / login) or error. */
 export function classifyHttpFailure(
   res: GuardedResponse,
@@ -740,12 +754,6 @@ export function classifyHttpFailure(
 ): BlockedOrErrorResult {
   const landed = res.url || askedUrl;
   const status = res.status;
-  if (status === 401) {
-    return { status: "blocked", blockKind: "login_redirect", reason: "HTTP 401 需登录访问", httpStatus: status, url: landed };
-  }
-  if (status === 404 || status === 410) {
-    return { status: "error", reason: `HTTP ${status}`, httpStatus: status, url: landed };
-  }
   if (status === 403 || status === 429 || status === 451 || status === 503) {
     const body = res.text();
     const title = rawHtmlTitle(body);
@@ -762,14 +770,11 @@ export function classifyHttpFailure(
     if (CAPTCHA_TITLE.test(titleHead) || CAPTCHA_TITLE.test(titleTail) || CAPTCHA_VENDOR_TITLE.test(title) || CAPTCHA_BODY.test(visible) || CAPTCHA_WIDGET_HTML.test(body)) {
       return { status: "blocked", blockKind: "captcha", reason: `HTTP ${status} 触发验证码/安全验证`, httpStatus: status, url: landed };
     }
-    if (status === 451 || GEO_BLOCK_SCRIPT_HTML.test(body) || GEO_BLOCK_BODY.test(visible) || GEO_BLOCK_SHORT_BODY.test(visible)) {
+    if (GEO_BLOCK_SCRIPT_HTML.test(body) || GEO_BLOCK_BODY.test(visible) || GEO_BLOCK_SHORT_BODY.test(visible)) {
       return { status: "blocked", blockKind: "geo_block", reason: `HTTP ${status} 地区限制`, httpStatus: status, url: landed };
     }
-    if (status === 403 || status === 429) {
-      return { status: "blocked", blockKind: "waf", reason: `HTTP ${status}`, httpStatus: status, url: landed };
-    }
   }
-  return { status: "error", reason: `HTTP ${status}`, httpStatus: status, url: landed };
+  return statusFailure(status, landed);
 }
 
 export interface FetchWebPageOptions {
@@ -796,12 +801,13 @@ export async function fetchWebPage(url: string, opts: FetchWebPageOptions = {}):
   try {
     res = await guardedFetch(url, {
       headers,
+      ratePolicy: sourceRatePolicy(new URL(url).origin, "listing"),
       timeoutMs: opts.timeoutMs ?? DIRECT_TIMEOUT_MS,
       maxBytes: opts.maxBytes ?? DIRECT_MAX_BYTES,
       ...(opts.route ? { route: opts.route } : {}),
     });
   } catch (error) {
-    return { status: "error", reason: String(error instanceof Error ? error.message : error).slice(0, 200), httpStatus: null, url };
+    return stoppedPage(error, url) ?? { status: "error", reason: String(error instanceof Error ? error.message : error).slice(0, 200), httpStatus: null, url };
   }
 
   const landed = res.url || url;
@@ -820,6 +826,8 @@ export async function fetchWebPage(url: string, opts: FetchWebPageOptions = {}):
   const etag = res.headers.get("etag");
   const lastModified = res.headers.get("last-modified");
 
+  const direct = classifyDirectBody(body, contentType, url, landed, res.status, etag, lastModified, opts);
+  if (direct.status === "blocked" && direct.blockKind !== "spa_shell") return direct;
   if (!contentType.includes("text/markdown") && !contentType.includes("text/plain")) {
     // Alternate Markdown sits at a different URL than `url`: never send `url`'s validators to it, and
     // never store its validators as `url`'s (an older HTML shell could otherwise answer 304 and hide edits).
@@ -835,7 +843,7 @@ export async function fetchWebPage(url: string, opts: FetchWebPageOptions = {}):
     }
   }
 
-  return classifyDirectBody(body, contentType, url, landed, res.status, etag, lastModified, opts);
+  return direct;
 }
 
 // ---------------------------------------------------------------------------

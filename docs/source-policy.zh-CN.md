@@ -53,13 +53,17 @@ JS
 
 以下控制措施于 2026 年 12 月 28 日通过本地测试，未访问真实信源。HTTP 层限制响应大小和超时，跳转时检查目的地，受保护请求不得跨源。
 
-免费列表、解析列表所需的脚本和详情页 HTML 元数据请求在进程内共用等待状态。每次跳转都在排队后、发送前复查实际来源。收到 429 或带 Retry-After 的错误响应头就暂停初始来源和返回该响应的来源，即使响应体过大也会生效。跳转响应带有 [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) 时，在访问下一站前结束此次尝试。等待时间无效时默认 60 秒。只有列表 GET 在符合条件的临时错误后最多重试一次。脚本和详情请求不增加重试，也不沿用私有订阅源的访问例外。
+免费列表、解析列表所需的脚本、详情页 HTML 元数据、直接读取的正文和备用 Markdown 在[同一进程内共用等待状态](../packages/backend/src/lib/source-rate.ts)。每次跳转都在排队后、发送前复查实际来源。收到 429 或带 Retry-After 的错误响应头就暂停初始来源和返回该响应的来源，即使响应体过大也会生效。跳转响应带有 [Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) 时，在访问下一站前结束此次尝试。等待时间无效时默认 60 秒。只有列表 GET 在符合条件的临时错误后最多重试一次。脚本、详情和正文请求不增加重试，也不沿用私有订阅源的访问例外。
 
 RSS、网页和 JSON 列表在配置未变时可复用 ETag 或 Last-Modified。只有响应地址与记录一致，才接受 304。GitHub 返回 304 时仍会检查配额。`tests/github-listing.standalone.test.ts` 在内存中验证第二个信源排队等待和配额重置后恢复。
 
 18 个启用的版本源共用 `https://api.github.com`。直接访问或跳转至该 API 都要逐个排队，等待时间计入原超时预算。403 或 429 会结束本次请求。响应带有 `x-ratelimit-remaining: 0` 时，本次成功结果仍可用，后续请求暂停。若同时有 Retry-After 和有效的配额重置时间，按更晚的时间恢复。GitHub 连续拒绝且没有有效等待时间时，默认间隔由 1 分钟增至 2、4、8 分钟，最长 16 分钟。成功响应清零拒绝次数。这是本地预防措施，等待结束不代表获准重试被拒绝的请求。
 
-队列不覆盖其他进程、单独的正文和图片请求、付费渲染及已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 通过本地样例复查 github-listing、listing-fetch 和 http-redirects。
+直接提取正文失败时，只有已经完整收到的 HTTP 200 HTML 或 Markdown 页面才可能触发付费渲染。网络错误可能掩盖认证要求。遇到拒绝、超时、正文超限、其他状态码或识别出的受限页面时，停止本次直接读取。备用 Markdown 遇到拒绝或网络异常也会停止。详情页读取器可以保留已读到的元数据，正文留空。备用页不存在（404）时仍可使用原页面。
+
+遇到 [Cloudflare 说明的验证页响应头](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)时，在读响应体和跟随跳转前停止信源请求，即使状态码是 200。程序也检查已知登录页、地区限制、防火墙拦截和人机验证提示。这些规则可能漏掉未见页面。渲染服务在创建回执前会先检查目标来源的等待状态。本地模拟的拒绝用例没有触发渲染请求或付费回执。
+
+队列不覆盖其他进程、图片请求、渲染服务自身的网络活动及已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 检验列表和跳转。用专属测试库运行 `npm test`，通过 `tests/error-page-extraction.test.ts` 和本地模拟服务核对正文读取。
 
 关闭定时采集仍可手工预览。预览可能联网或计费。升级保留公众号信源编号和历史回执，停用 Dajiala 采集器。外部推送需单独配置令牌并确认材料授权。离线核查无需令牌或模型密钥。
 

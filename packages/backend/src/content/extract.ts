@@ -4,7 +4,7 @@ import { DEPLOYMENT } from "@aihot/site";
 import { sql } from "../db.ts";
 import { KeyedCircuit } from "../lib/circuit.ts";
 import { guardedFetch, languageHeaders } from "../lib/http-fetch.ts";
-import { SourceAccessPausedError } from "../lib/source-access.ts";
+import { sourceRatePolicy, SourceReadRefusedError } from "../lib/source-rate.ts";
 import { assertPageContent, UnavailablePageError } from "../lib/page-content.ts";
 import { escapeXml, stripTags } from "../lib/text.ts";
 import { isVideoPageUrl } from "../lib/video-url.ts";
@@ -70,54 +70,42 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
   let skipPaidFallback = false;
   const reqHeaders = { accept: ARTICLE_ACCEPT, ...languageHeaders(rules.acceptLanguage) };
   try {
-    const res = await guardedFetch(target.href, { headers: reqHeaders, timeoutMs: 20_000, maxBytes: 16 * 1024 * 1024 });
-    if (isVideoPageUrl(res.url)) return null;
+    const res = await guardedFetch(target.href, {
+      headers: reqHeaders, timeoutMs: 20_000, maxBytes: 16 * 1024 * 1024,
+      ratePolicy: sourceRatePolicy(target.origin, "article"),
+    });
+    if (res.status !== 200 || isVideoPageUrl(res.url)) return null;
     if (isSignInRedirect(url, res.url)) return null;
-    if (res.status === 410) skipPaidFallback = true;
     const type = res.headers.get("content-type") ?? "";
     const landed = res.url || target.href;
-    if (res.status === 200 && /^text\/markdown\b/i.test(type)) {
+    if (/^text\/markdown\b/i.test(type)) {
       const raw = res.text();
       const blocked = detectBlockedBody(raw, type, target.href, landed, res.status);
-      if (blocked) {
-        if (blocked.status === "blocked" && (blocked.blockKind === "captcha" || blocked.blockKind === "login_redirect" || blocked.blockKind === "geo_block")) {
-          skipPaidFallback = true;
-        }
-      } else {
+      if (blocked?.status === "blocked") return null;
+      if (!blocked) {
         const got = extractMarkdownBody(raw, landed);
         if (got) read = { body: got, pageUrl: landed };
       }
-    } else if (res.status === 200 && /^(?:text\/plain|text\/x-(?:diff|patch))\b/i.test(type)) {
+    } else if (/^(?:text\/plain|text\/x-(?:diff|patch))\b/i.test(type)) {
       const text = res.text().trim();
       if (text.length < MIN_BODY_CHARS) return null;
       if (detectBlockedBody(text, type, target.href, landed, res.status)) return null;
       assertPageContent("", text);
       return { html: `<pre>${escapeXml(text)}</pre>`, text, images: [], via: "text" };
-    } else if (res.status === 200 && /html/i.test(type)) {
+    } else if (/html/i.test(type)) {
       const html = res.text();
       const blocked = detectBlockedBody(html, type, target.href, landed, res.status);
-      if (blocked) {
-        if (blocked.status === "blocked" && (blocked.blockKind === "captcha" || blocked.blockKind === "login_redirect" || blocked.blockKind === "geo_block")) {
-          skipPaidFallback = true;
-        }
-      } else {
+      if (blocked?.status === "blocked") return null;
+      if (!blocked) {
         const alt = await fetchAlternateMarkdown(html, landed, {
           headers: languageHeaders(rules.acceptLanguage),
           timeoutMs: 20_000,
           maxBytes: 16 * 1024 * 1024,
         });
-        if (alt?.status === "blocked") {
-          skipPaidFallback = true;
-        } else if (alt?.status === "ok") {
-          const altBlocked = detectBlockedBody(alt.text, alt.contentType, alt.askedUrl, alt.url, 200);
-          if (altBlocked) {
-            if (altBlocked.status === "blocked" && (altBlocked.blockKind === "captcha" || altBlocked.blockKind === "login_redirect" || altBlocked.blockKind === "geo_block")) {
-              skipPaidFallback = true;
-            }
-          } else {
-            const got = extractMarkdownBody(alt.text, alt.url, htmlPageMeta(html, landed, rules.utcOffset));
-            if (got) read = { body: got, pageUrl: landed };
-          }
+        if (alt?.status === "blocked") return null;
+        if (alt?.status === "ok") {
+          const got = extractMarkdownBody(alt.text, alt.url, htmlPageMeta(html, landed, rules.utcOffset));
+          if (got) read = { body: got, pageUrl: landed };
         }
         if (!read) {
           const found: PageFindings = {};
@@ -128,10 +116,11 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
           else if (found.menuOnly) skipPaidFallback = true;
         }
       }
-    }
-  } catch (error) {
-    // A redirect to a paused source must not start a second read through a renderer.
-    if (error instanceof SourceAccessPausedError) return null;
+    } else return null;
+  } catch {
+    // Fetch can expose a proxy authentication challenge as a network failure.
+    // Require a complete direct page before considering a paid rendering.
+    return null;
   }
   // Outside the page's read: a failure of the store while checking the cover is no unreadable page.
   if (read) return { ...read.body, cover: opts.includeCover === false ? null : await articleCover(read.body.cover ?? null, url, read.pageUrl, opts.sourceId) };
@@ -157,7 +146,7 @@ export async function extractFromUrl(url: string, subject: string, rules: PageRu
       jinaHostCircuit.recordFailure(host, { itemKey: target.href });
       return null;
     }
-    if (error instanceof BudgetExceededError) return null;
+    if (error instanceof BudgetExceededError || error instanceof SourceReadRefusedError) return null;
     throw error;
   }
 }

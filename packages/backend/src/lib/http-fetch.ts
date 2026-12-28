@@ -358,7 +358,14 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
       });
       const redirect = [301, 302, 303, 307, 308].includes(res.status) && !!res.headers.get("location");
       // Honor refusal headers even if reading the response later fails or exceeds the byte limit.
-      const held = opts.ratePolicy?.hold(url.origin, res.status, res.headers as unknown as Headers, redirect);
+      let held: boolean | undefined;
+      try {
+        held = opts.ratePolicy?.hold(url.origin, res.status, res.headers as unknown as Headers, redirect);
+      } catch (error) {
+        // A cancelled stream must not replace the original refusal with a transport error.
+        await res.body?.cancel().catch(() => {});
+        throw error;
+      }
       if (redirect) {
         // Release the connection even when the next URL is refused or the redirect limit is reached.
         await res.body?.cancel();
