@@ -1,5 +1,6 @@
 import { serialQueue } from "./request-queue.ts";
-import { arxivHost } from "./source-access.ts";
+import { sharedProvider } from "./source-access.ts";
+import { sourceSlot } from "./source-slot.ts";
 
 export class SourceReadRefusedError extends Error {
   readonly status: number | null;
@@ -13,7 +14,7 @@ export class SourceReadRefusedError extends Error {
   }
 }
 
-// Process-local only. A later worker must independently respect provider policy.
+// Other origins keep a process-local cooldown.
 const cooldowns = new Map<string, number>();
 const GITHUB_API = "https://api.github.com";
 const githubQueue = serialQueue(0);
@@ -23,13 +24,14 @@ let githubRefusals = 0;
 
 function rateGroup(origin: string) {
   const url = URL.parse(origin);
-  return url && arxivHost(url) ? arxivGroup : origin;
+  const provider = url && sharedProvider(url);
+  return provider === "github" ? GITHUB_API : provider === "arxiv" ? arxivGroup : origin;
 }
 
 // GitHub may return 403 or 429, or consume the last request on a successful read.
 // A reset is an absolute UTC epoch in seconds, unlike a numeric Retry-After.
 function holdSource(initial: string, origin: string, status: number, headers: Headers, redirect: boolean): boolean {
-  const github = origin === GITHUB_API;
+  const github = rateGroup(origin) === GITHUB_API;
   const exhausted = github && headers.get("x-ratelimit-remaining")?.trim() === "0";
   const refused = github && (status === 403 || status === 429);
   if (github && status < 400) githubRefusals = 0;
@@ -39,7 +41,7 @@ function holdSource(initial: string, origin: string, status: number, headers: He
   const until = value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? "");
   const epoch = exhausted ? headers.get("x-ratelimit-reset")?.trim() : undefined;
   const reset = epoch && /^\d+$/.test(epoch) ? Number(epoch) * 1000 : 0;
-  const directed = Math.max(Number.isFinite(until) ? until : 0, Number.isSafeInteger(reset) ? reset : 0);
+  const directed = Math.max(Number.isSafeInteger(until) ? until : 0, Number.isSafeInteger(reset) ? reset : 0);
   // Keep refusals terminal. If the server gives no usable delay, hold later
   // GitHub requests for 1, 2, 4, 8, then 16 minutes until a successful response.
   const backoff = refused ? 60_000 * 2 ** githubRefusals : 60_000;
@@ -62,8 +64,27 @@ async function reserveOrigin(origin: string, signal: AbortSignal) {
   const group = rateGroup(origin);
   const check = () => checkSourceCooldown(group);
   check();
-  if (group === GITHUB_API) return githubQueue(signal, check);
-  if (group === arxivGroup) return arxivQueue(signal, check);
+  if (group !== GITHUB_API && group !== arxivGroup) return;
+  const github = group === GITHUB_API;
+  const release = await (github ? githubQueue : arxivQueue)(signal, check);
+  try {
+    const slot = await sourceSlot(github ? "github" : "arxiv", signal);
+    try {
+      if (slot.state.until > Date.now()) throw new SourceReadRefusedError(null);
+      check();
+      if (github) githubRefusals = slot.state.refusals;
+    } catch (error) {
+      slot.cancel();
+      throw error;
+    }
+    return () => {
+      try { slot.finish(cooldowns.get(group) ?? 0, github ? githubRefusals : 0); }
+      finally { release(); }
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
 
 export function sourceRatePolicy(origin: string, purpose: "listing" | "article") {

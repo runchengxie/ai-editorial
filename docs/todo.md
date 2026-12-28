@@ -10,7 +10,7 @@ Start with the [offline evidence checks](disclosures.md). The five Blackwell sum
 
 ## Current scope
 
-- [x] [Check source rate limits offline](source-policy.md) across redirects, queued requests, metadata and articles. A refused or interrupted read cannot trigger paid rendering. Keep alternate Markdown under the same limits. Pause five BestBlogs bridges and one SEC feed before DNS. Serialize arXiv requests with at least three seconds between reads in a process. Cross-process quotas and automatic robots checks remain open. Collection stays paused.
+- [x] [Check source rate limits offline](source-policy.md) across redirects, queued requests, metadata and articles. A refused or interrupted read cannot trigger paid rendering. Keep alternate Markdown under the same limits. Pause five BestBlogs bridges and one SEC feed before DNS. Processes sharing one local runtime directory serialize GitHub API and arXiv reads per provider. The arXiv interval is at least three seconds. Cross-machine coordination and automatic robots checks remain open. Collection stays paused.
 
 - [x] [Review company evidence](company-events.md) in the private workbench. Compare visible versions by field, inspect counterevidence and match the history digest to the study input. The browser keeps excerpts and notes local.
 

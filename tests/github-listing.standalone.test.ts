@@ -1,5 +1,8 @@
 // All requests, including exact GitHub origins, go to an in-memory dispatcher.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, beforeEach, mock as testMock, test } from "node:test";
 import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
@@ -11,9 +14,14 @@ const previous = { allowPrivateNetworkFetch: config.allowPrivateNetworkFetch, eg
 const mock = new MockAgent();
 mock.disableNetConnect();
 setGlobalDispatcher(mock);
+const originalData = config.dataDir;
+const scratch = mkdtempSync(join(tmpdir(), "source-policy-"));
+config.dataDir = scratch;
 config.allowPrivateNetworkFetch = true;
 config.egressProxyUrl = null;
 after(async () => {
+  config.dataDir = originalData;
+  rmSync(scratch, { recursive: true });
   testMock.restoreAll();
   Object.assign(config, previous);
   setGlobalDispatcher(dispatcher);

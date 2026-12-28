@@ -66,7 +66,13 @@ RSS、网页和 JSON 列表在配置未变时可复用 ETag 或 Last-Modified。
 
 对 arxiv.org 和各子域的受控读取在本进程内共用一条串行队列，包括跳转和重试。上次响应结束后至少等 3 秒才能开始下一次请求，等待计入原有超时。一个主机返回 429 时，一并暂停其他子域。外部渲染服务无法共用队列，因此不向它提交直接指向 arXiv 的网址。这项本地预防措施覆盖的范围比旧版接口条款更广。启用前仍须核算其他客户端和机器的合计用量。`tests/source-budgets.standalone.test.ts` 只用内存模拟响应。
 
-受控图片请求如指向 arXiv，也会排队。其他图片请求不与列表共用队列。队列不覆盖其他进程、渲染服务自身的网络活动及已有视频工具。重启后不保留等待状态。尚未验证跨进程共享配额或统一执行 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 检验列表和跳转。用专属测试库运行 `npm test`，通过 `tests/error-page-extraction.test.ts` 和本地模拟服务核对正文读取。
+### 同机进程共用请求额度
+
+同一台机器上的进程需将 `AIHOT_DATA_DIR` 指向同一私有本地目录。GitHub API 和 arXiv [各用一把锁](../packages/backend/src/lib/source-slot.ts)。图片、跳转和重试等受控请求均需排队，读完或取消响应后才释放锁。排队计入原超时。后续进程会读取已保存的请求间隔和暂停时间，正常重启后仍然有效。外部渲染服务无法参与排队，因此不向其提交直接指向这两个服务的地址。
+
+`source-budgets/` 仅保存时间戳和拒绝次数。写入中断或进程被强制终止时可能留下锁。此时保持暂停。移走残留锁前，先停止所有相关读取进程，核实未结束的请求，保留原状态和待写入文件，按较晚的期限等待。结果不明时先人工核对。不能仅凭锁的存续时间解锁。状态不可读时停止请求。
+
+`tests/shared-source-budget.standalone.test.ts` 让独立进程只读取内存模拟响应。其他来源的暂停状态仍限于本进程。不同机器、不同运行目录、渲染服务内部请求和视频工具不在此范围内。仍需验证自动检查 robots 规则。[robots 规则](https://www.rfc-editor.org/rfc/rfc9309.html#section-1)不授予访问权限。先构建 Web，再用 `npm run test:standalone` 检验列表和跳转。用专属测试库运行 `npm test`，通过 `tests/error-page-extraction.test.ts` 和本地模拟服务核对正文读取。
 
 关闭定时采集仍可手工预览。预览可能联网或计费。升级保留公众号信源编号和历史回执，停用 Dajiala 采集器。外部推送需单独配置令牌并确认材料授权。离线核查无需令牌或模型密钥。
 

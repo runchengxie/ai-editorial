@@ -1,5 +1,8 @@
 // Use exact catalog hosts only with an in-memory dispatcher and no network.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { MockAgent, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 import { config } from "@aihot/backend/config";
@@ -13,10 +16,15 @@ const previous = getGlobalDispatcher();
 const prior = { allowPrivateNetworkFetch: config.allowPrivateNetworkFetch, egressProxyUrl: config.egressProxyUrl };
 const agent = new MockAgent();
 agent.disableNetConnect();
+const originalData = config.dataDir;
+const scratch = mkdtempSync(join(tmpdir(), "source-policy-"));
+config.dataDir = scratch;
 config.allowPrivateNetworkFetch = true;
 config.egressProxyUrl = null;
 setGlobalDispatcher(agent);
 after(async () => {
+  config.dataDir = originalData;
+  rmSync(scratch, { recursive: true });
   setGlobalDispatcher(previous);
   Object.assign(config, prior);
   await agent.close();

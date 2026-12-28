@@ -6,16 +6,18 @@ const bridge = "wechat2rss.bestblogs.dev";
 const reader = new URL(JINA_PREFIX).hostname;
 const hostname = (url: URL) => url.hostname.replace(/\.$/, "");
 
-export function arxivHost(url: URL): boolean {
+export function sharedProvider(url: URL) {
   const host = hostname(url);
-  return host === "arxiv.org" || host.endsWith(".arxiv.org");
+  if (host === "api.github.com") return "github";
+  if (host === "arxiv.org" || host.endsWith(".arxiv.org")) return "arxiv";
+  return null;
 }
 
 export function sourceAccessPaused(url: URL, rendered = false): boolean {
   const host = hostname(url);
   if (host === bridge || host === "sec.gov" || host.endsWith(".sec.gov")) return true;
-  // An external renderer cannot share the arXiv request queue.
-  if (arxivHost(url)) return rendered;
+  // An external renderer cannot participate in local request queues.
+  if (sharedProvider(url)) return rendered;
   if (host !== reader) return false;
   const target = URL.parse(url.pathname.slice(1));
   return !target || hostname(target) === reader || sourceAccessPaused(target, true);

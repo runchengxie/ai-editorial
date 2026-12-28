@@ -1,7 +1,7 @@
 // Outbound HTTP for collectors, the image proxy and the paid APIs: SSRF guard, routing, limits.
 import net from "node:net";
 import { withinDeadline } from "./request-queue.ts";
-import { arxivHost } from "./source-access.ts";
+import { sharedProvider } from "./source-access.ts";
 import { sourceRatePolicy } from "./source-rate.ts";
 import { Agent, Pool, ProxyAgent, errors, fetch as undiciFetch, getGlobalDispatcher, type Dispatcher } from "undici";
 import { config } from "../config.ts";
@@ -306,8 +306,8 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
     });
     let releasePolicy: (() => void) | undefined;
     try {
-      // A non-listing caller (or a redirect) can also reach the shared arXiv service.
-      const ratePolicy = opts.ratePolicy ?? (arxivHost(url) ? sourceRatePolicy(initialOrigin, "listing") : undefined);
+      // Include media requests and every redirect into a shared provider.
+      const ratePolicy = opts.ratePolicy ?? (sharedProvider(url) ? sourceRatePolicy(initialOrigin, "listing") : undefined);
       if (ratePolicy) releasePolicy = await ratePolicy.reserve(url.origin, signal);
       url = await check(url.href).catch((error: unknown) => {
         if (hop === 0 && opts.beforeSendError) opts.beforeSendError(error);
@@ -413,8 +413,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
         text: () => decodeBody(body, res.headers.get("content-type")),
       };
     } finally {
-      releasePolicy?.();
-      release();
+      try { releasePolicy?.(); } finally { release(); }
     }
   }
 }
