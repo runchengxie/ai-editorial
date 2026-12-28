@@ -23,7 +23,7 @@ test("the public health probe leaves editorial schedules private and tolerates u
   assert.equal("watchdog" in ordinary.json(), false);
 
   let calls = 0;
-  const schedule = { eventId: "public-demo", from: 10, until: 20 };
+  const schedule = { eventId: "public-demo", from: 10, until: 20, postedAt: 12, historyOnly: true };
   installModules([
     { name: "offline", watchdog: async () => { throw new Error("private failure"); } },
     { name: "demo", watchdog: async () => { calls++; return schedule; } },
