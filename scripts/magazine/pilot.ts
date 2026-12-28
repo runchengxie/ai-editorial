@@ -1,3 +1,4 @@
+import {magazineLogin} from './github.ts';
 // One saved packet, one receipt-governed generation, private outputs only.
 import {mkdir,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -31,9 +32,8 @@ else try{
  if(output!==requested||!output.startsWith(evaluations+path.sep))throw new Error('Pilot output must not redirect outside its evaluation directory');
  const raw=await readFile(input);if(raw.length>2_000_000)throw new Error('Oversized packet');
  const packet=packetSchema.parse(JSON.parse(raw.toString('utf8')));
- const tokenFile=process.env.MAGAZINE_GITHUB_TOKEN_FILE;if(!tokenFile)throw new Error('Designated GitHub credential file is required for the checked-main gate');
- const token=(await readFile(tokenFile,'utf8')).trim();if(!token)throw new Error('Designated GitHub credential is empty');
- const runs=JSON.parse((await exec(process.env.GH_BINARY||'gh',['api',`repos/runchengxie/research-desk/actions/workflows/check.yml/runs?head_sha=${producerRevision}&branch=main&event=push&per_page=100`],{env:{...process.env,GH_TOKEN:token},timeout:30000,maxBuffer:2_000_000})).stdout);
+ const {gh,env}=await magazineLogin();
+ const runs=JSON.parse((await exec(gh,['api',`repos/runchengxie/research-desk/actions/workflows/check.yml/runs?head_sha=${producerRevision}&branch=main&event=push&per_page=100`],{env,timeout:30000,maxBuffer:2_000_000})).stdout);
  if(!successfulMainCheck(runs,producerRevision))throw new Error('Wait for successful push checks on this exact main revision before pilot generation');
  process.env.MAGAZINE_WORK_DIR=path.join(output,'codex');
  const result=await codexJson(`${packet.kind}-${packet.end}`,composePrompt(packet));

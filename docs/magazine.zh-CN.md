@@ -26,7 +26,7 @@ systemctl --user disable --now ai-editorial-magazine.timer
 systemctl --user is-active ai-editorial-magazine.service
 
 # 仅免费采集检查：不写文章、不修改公开刊物库、不发布。
-# 既有配置文件可提供指定 GitHub 凭据文件的路径。
+# 需要认证读取发布信息时，将 GH_BINARY 指向可信的 GitHub CLI 启动器。
 node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/inspect.ts --kind both
 
 # 明确手动生成两种刊物，使用已安装的稳定版本和既有额度。
@@ -56,7 +56,7 @@ systemctl --user list-timers ai-editorial-magazine.timer
 
 ## 本机定时任务
 
-稳定代码版本位于 DATA_ROOT/ai-editorial/releases/<已通过检查的 main 提交>/。权威配置放在 CONFIG_ROOT/projects/ai-editorial/magazine.env，权限0600，只引用已有 GitHub 凭据文件和 Codex home，不复制凭据。数据库使用独立目录和仅所有者可用的 Unix socket，以系统用户身份认证，不复用评测数据库。
+稳定代码版本位于 DATA_ROOT/ai-editorial/releases/<已通过检查的 main 提交>/。权威配置放在 CONFIG_ROOT/projects/ai-editorial/magazine.env，权限0600，将 GH_BINARY 设为主账号 GitHub CLI 启动器的绝对路径，保留 Codex home，删除旧令牌文件设置。安装、试运行检查和发布前会验证 runchengxie 身份。未指定启动器时，这些命令使用 PATH 中的 gh。请在服务环境中验证相同账号。更新凭据无需改动此文件。数据库使用独立目录和仅所有者可用的 Unix socket，以系统用户身份认证，不复用评测数据库。
 
 在准确 main 提交的 CI 通过后，从干净的引擎主检出执行 `scripts/magazine/install-local.ts`，显式提供 CODE_ROOT、DATA_ROOT、CONFIG_ROOT、MAGAZINE_PG_BIN 和 MAGAZINE_PG_LIB（稳定 PostgreSQL18路径）。安装器核对检查结果，归档固定代码版本、安装依赖、迁移独立数据库、初始化额度预算，仅创建本项目的 `ai-editorial-postgres.service`、`ai-editorial-magazine.service`、`ai-editorial-magazine.timer`。不会替换非本项目管理的同名服务，也不会初始化已有不明内容的数据库目录。
 

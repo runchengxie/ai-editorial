@@ -26,7 +26,7 @@ systemctl --user disable --now ai-editorial-magazine.timer
 systemctl --user is-active ai-editorial-magazine.service
 
 # Free collection only: does not generate prose, modify the public library or publish.
-# The existing env file optionally supplies the designated GitHub token-file path.
+# Set GH_BINARY to the trusted GitHub CLI launcher for authenticated release reads.
 node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/inspect.ts --kind both
 
 # Explicitly generate both editions using the installed stable worker and existing quota.
@@ -56,7 +56,7 @@ Using source revision `c74fe431e3b6e14782b8926a11f4d62940ab8cd4`, the real colle
 
 ## Local scheduled worker
 
-The stable source release is DATA_ROOT/ai-editorial/releases/<checked-main-sha>/. Authoritative configuration is CONFIG_ROOT/projects/ai-editorial/magazine.env, mode0600; it refers to the designated existing GitHub credential file and Codex home, without duplicating either credential. PostgreSQL uses a separate project data directory and owner-only Unix socket with peer authentication, not the disposable evaluation cluster.
+The stable source release is DATA_ROOT/ai-editorial/releases/<checked-main-sha>/. Authoritative configuration is CONFIG_ROOT/projects/ai-editorial/magazine.env, mode0600; set GH_BINARY to the absolute path of the primary GitHub CLI launcher and retain the Codex home. Remove the legacy token-file setting. Installation, pilot checks and publication require a verified runchengxie login. With no launcher specified they use gh on PATH. Verify the same login in the service environment. Rotating a credential does not require editing this file. PostgreSQL uses a separate project data directory and owner-only Unix socket with peer authentication, not the disposable evaluation cluster.
 
 After exact-main CI passes, run `scripts/magazine/install-local.ts` from the clean primary engine checkout with explicitly resolved CODE_ROOT, DATA_ROOT, CONFIG_ROOT, MAGAZINE_PG_BIN and MAGAZINE_PG_LIB (stable PostgreSQL18 paths). The installer verifies the main checks, archives an immutable release, installs dependencies, migrates a dedicated database, sets an initial quota budget and creates only `ai-editorial-postgres.service`, `ai-editorial-magazine.service` and `ai-editorial-magazine.timer`. Existing unmanaged units/nonempty unknown databases are refused.
 
