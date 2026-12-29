@@ -2,6 +2,12 @@
 
 [简体中文](todo.zh-CN.md) · [Local search](research-search.md) · [Operations](magazine.md)
 
+## Can a researcher reconstruct what was known at the cutoff?
+
+- [ ] Replay the [disclosure archive](disclosures.md) offline over 30 consecutive calendar days. Freeze the source list, cutoff, time zone and revision. Count unique items, duplicates, revisions, parse failures and days without receipts by source. Report median and p95 receipt lag only for valid timestamp pairs. State how many pairs qualify. Keep collection and publication paused.
+- [ ] Draw up to 100 items by source and event type with a recorded seed, including rejected items. Have two readers independently label product, stage, quantity and date against the original. Record disagreements, adjudication, field precision and recall, missing evidence and the rate of unsupported delivery claims.
+- [ ] Interrupt a replay, resume and repeat it. Compare event IDs, versions and evidence references with an uninterrupted run. Require zero duplicates and zero post-cutoff evidence in the historical view. Report offline throughput separately from live uptime.
+
 Does a production announcement prove that a specific model shipped? Start with a company event table whose claims can be checked against contemporaneous records. AI news remains one section. Automated collection and publication stay paused.
 
 [Filings, discussion and review](disclosures.md) · [Collection policy](source-policy.md)
