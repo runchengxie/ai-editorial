@@ -4,7 +4,7 @@
 
 按[运行说明](editorial-setup.zh-CN.md)安装依赖，使用 Node 24.22.2 或更高版本。命令只读本地资料，不联网采集、调用模型或发布。请在仓库外使用专用 SQLite 文件，妥善保管摘录、查询和结果。
 
-新建目录 `$DATA_ROOT/ai-editorial/evaluations/e1-example`，将下面的模拟批次保存为其中的 `batch.json`。
+新建目录 `$DATA_ROOT/research-desk/evaluations/e1-example`，将下面的模拟批次保存为其中的 `batch.json`。
 
 ```json
 {
@@ -29,7 +29,7 @@
 在仓库根目录运行。第一次导入新增一条，第二次报告一条重复。截止时间比版本生效早一秒，返回零条。后两次查询各返回一条。
 
 ```sh
-dir="$DATA_ROOT/ai-editorial/evaluations/e1-example"
+dir="$DATA_ROOT/research-desk/evaluations/e1-example"
 script=packages/editorial-workbench/scripts/company-events.ts
 node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
 node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"

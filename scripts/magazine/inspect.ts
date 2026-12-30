@@ -1,6 +1,7 @@
+import {evaluationRoot} from './evaluations.ts';
 import {magazineLogin} from './github.ts';
 // Free evidence inspection only: never imports model generation or publication.
-import {mkdir,mkdtemp,readFile,writeFile,realpath} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {collectPacket} from '../../packages/editorial-magazine/backend/evidence.ts';
 import type {Packet} from '../../packages/editorial-magazine/contracts.ts';
@@ -8,7 +9,7 @@ import {closeDb} from '@aihot/backend/db';
 
 const args=process.argv.slice(2);
 if(args.includes('--help')){
- console.log('Usage: node scripts/magazine/inspect.ts [--kind daily|weekly|both] [--at ISO-date]\nRequires DATA_ROOT. Optionally reads GH_BINARY for public release listings.\nWrites private evidence and a count summary under DATA_ROOT/ai-editorial/evaluations/. No model calls or publication.');
+ console.log('Usage: node scripts/magazine/inspect.ts [--kind daily|weekly|both] [--at ISO-date]\nRequires DATA_ROOT. Optionally reads GH_BINARY for public release listings.\nWrites private evidence and a count summary under DATA_ROOT/research-desk/evaluations/. No model calls or publication.');
 }else try{
  const options=new Map<string,string>();
  for(let i=0;i<args.length;i+=2){
@@ -28,8 +29,8 @@ if(args.includes('--help')){
  if(data===code||data.startsWith(code+path.sep)||data===repo||data.startsWith(repo+path.sep))throw new Error('DATA_ROOT must be outside source repositories');
  if(process.env.GH_BINARY)process.env.GITHUB_TOKEN=(await magazineLogin()).env.GH_TOKEN;
  process.umask(0o077);
- await mkdir(path.join(data,'ai-editorial/evaluations'),{recursive:true,mode:0o700});
- const output=await mkdtemp(path.join(data,'ai-editorial/evaluations',`magazine-inspect-${new Date().toISOString().replace(/[:.]/g,'-')}-`));
+ const evaluations=await evaluationRoot(data,true);
+ const output=await mkdtemp(path.join(evaluations,`magazine-inspect-${new Date().toISOString().replace(/[:.]/g,'-')}-`));
  const pack=JSON.parse(await readFile(path.join(repo,'configs/industry/sources.json'),'utf8'));
  const summaries=[];
  for(const selected of kind==='both'?['daily','weekly']: [kind]){

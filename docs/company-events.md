@@ -4,7 +4,7 @@
 
 Use Node 24.22.2+ after [setup](editorial-setup.md). This private CLI needs only the installed packages. It never fetches sources, calls a model or publishes. Use a dedicated SQLite file outside Git. Keep excerpts, queries and output private.
 
-Save this synthetic batch as `batch.json` in the new directory `$DATA_ROOT/ai-editorial/evaluations/e1-example`.
+Save this synthetic batch as `batch.json` in the new directory `$DATA_ROOT/research-desk/evaluations/e1-example`.
 
 ```json
 {
@@ -29,7 +29,7 @@ Save this synthetic batch as `batch.json` in the new directory `$DATA_ROOT/ai-ed
 Run from the repository root. The first two commands insert one row then report one duplicate. The cutoff precedes the version by one second and returns zero. The remaining queries each return one row.
 
 ```sh
-dir="$DATA_ROOT/ai-editorial/evaluations/e1-example"
+dir="$DATA_ROOT/research-desk/evaluations/e1-example"
 script=packages/editorial-workbench/scripts/company-events.ts
 node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"
 node "$script" --store "$dir/events.sqlite" --import "$dir/batch.json"

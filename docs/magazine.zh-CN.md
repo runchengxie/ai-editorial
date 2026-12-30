@@ -37,7 +37,7 @@ node scripts/magazine/manual.ts generate
 node scripts/magazine/manual.ts publish
 ```
 
-`inspect.ts` 默认检查两种刊物，`--kind daily|weekly` 可只查一种，`--at <带时区的 ISO 时间>` 可检查历史时间窗口。私有材料和 `summary.json` 写入 `DATA_ROOT/ai-editorial/evaluations/magazine-inspect-*/`，记录实际可用证据数、来源数、受众、材料完整程度及标题。检查会实际联网采集，成稿篇数仍需另行验收。原始材料不能提交或作为网页内容上传。脚本不导入模型生成或发布模块。
+`inspect.ts` 默认检查两种刊物，`--kind daily|weekly` 可只查一种，`--at <带时区的 ISO 时间>` 可检查历史时间窗口。私有材料和 `summary.json` 写入 `DATA_ROOT/research-desk/evaluations/magazine-inspect-*/`，记录实际可用证据数、来源数、受众、材料完整程度及标题。检查会实际联网采集，成稿篇数仍需另行验收。原始材料不能提交或作为网页内容上传。脚本不导入模型生成或发布模块。
 
 `manual.ts` 不带参数时只显示帮助。读取既有权威配置后，执行已安装的固定代码版本，不把当前 worktree 当作生产目录。生成消耗既有 Codex 额度。额度耗尽或回执处于未完成、未知状态时应检查原因，不能绕过。生成失败后不要假定新内容已保存，发布前检查回执和刊物库时间。发布还要求 v1 兼容数据足够新，需要时先在引擎已通过检查的 main 手动运行 `daily-pages.yml` 并选择 `mode=refresh`，该任务不调用模型。再发布刊物，或在网页仓库手动运行 `pages.yml`。数据新鲜度与准确 main 检查仍然生效，长期暂停后须先刷新数据才能部署。
 
@@ -91,7 +91,7 @@ systemctl --user list-timers ai-editorial-magazine.timer
 本地验收稿使用已保存、受大小限制的材料包，不重复采集，也不修改线上刊物库。代码合并且准确 main 版本检查通过后，从干净的 main 执行。
 
 ```sh
-node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/pilot.ts --packet "$DATA_ROOT/ai-editorial/evaluations/<任务>/pilot.packet.json" --out "$DATA_ROOT/ai-editorial/evaluations/<任务>/draft-1"
+node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/pilot.ts --packet "$DATA_ROOT/research-desk/evaluations/<任务>/pilot.packet.json" --out "$DATA_ROOT/research-desk/evaluations/<任务>/draft-1"
 ```
 
 输入和输出必须在项目的外部评测目录中，输出目录须为新目录。该命令通过既有回执、预算和保存请求标识，只生成一期日报或周报。不修改预算、不发布、不修改权威公开刊物库，也不启用自动化。不带参数时只显示帮助。私有结果包括 `library.json`、中英文 Markdown、CLI 诊断和验收清单，记录篇数、源代码版本、输入哈希与回执编号。结构、日期、大小、原文引用与数字检查通过后才导出。实用性、事件是否重复、措辞和来源支持仍需检查，不能把结构通过当成内容质量通过。失败或未知回执应按既有机制检查和恢复，不应换个输出目录绕过预算或未知结果保护。相同材料包可复用已经收到的模型结果。
@@ -105,7 +105,7 @@ node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazi
 对照已保存的证据包验收一期，无需再次调用模型。
 
 ```sh
-node scripts/magazine/quality.ts --packet "$DATA_ROOT/ai-editorial/evaluations/<task>/daily.packet.json" --library "$DATA_ROOT/ai-editorial/evaluations/<task>/draft/library.json" --out "$DATA_ROOT/ai-editorial/evaluations/<task>/quality"
+node scripts/magazine/quality.ts --packet "$DATA_ROOT/research-desk/evaluations/<task>/daily.packet.json" --library "$DATA_ROOT/research-desk/evaluations/<task>/draft/library.json" --out "$DATA_ROOT/research-desk/evaluations/<task>/quality"
 ```
 
 输出目录必须尚不存在。`quality.json` 记录实际重点与简讯篇数、目标达成情况、文章来源多样性、读者分类、正文证据支持、实用提示、未引用资料和重复使用的主引用。同一证据被多次引用只是检查提示，不证明事件重复。脚本拒绝不匹配的证据包或来源事实，但不能证明语义准确、独立复现或事件互不重复。发布前仍需分别检查中英文正文及原始证据。该命令仅读取私有文件，不生成内容，也不发布。

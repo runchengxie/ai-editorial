@@ -13,7 +13,7 @@ Run internally with external actions disabled until source permissions, credenti
 
 ## Proposed assessment
 
-Label an initial 100 real items across financial-research and development workflows. Keep corpus data and results under DATA_ROOT/ai-editorial/evaluations/<explicit-task-id>/, with the engine/model/prompt revision, source/date and assessor. Track useful missed items, incorrect event merges, unsupported summary claims, time spent, accepted topics and actual paid processing cost. Do not infer quality or costs from synthetic tests.
+Label an initial 100 real items across financial-research and development workflows. Keep corpus data and results under DATA_ROOT/research-desk/evaluations/<explicit-task-id>/, with the engine/model/prompt revision, source/date and assessor. Track useful missed items, incorrect event merges, unsupported summary claims, time spent, accepted topics and actual paid processing cost. Do not infer quality or costs from synthetic tests.
 
 The pilot corpus and source catalog are not supplied or calibrated yet. Start with the upstream demonstration feeds and review the relevance/permission of each before enabling it. Preserve source attribution and default to summaries with links. Keep numeric admission thresholds until labeled examples justify a change.
 

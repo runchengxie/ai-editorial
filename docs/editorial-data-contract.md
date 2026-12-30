@@ -1,10 +1,10 @@
 # Editorial data contract
 
 - Source: CODE_ROOT/research-desk; task worktrees resolve to this owning repository.
-- The rename changes only the checkout and public routes. Keep the existing ai-editorial data, configuration, database ownership markers and service names.
+- Only manual evaluation records move to research-desk. Keep existing ai-editorial runtime data, configuration, database ownership markers and service names. Pause manual runs, verify that the destination is absent, then move the evaluations directory intact. Compare relative paths and file hashes before resuming. On rollback, stop writers and reverse the move with the previous code. Do not merge conflicting task IDs or create aliases.
 - Persistent runtime data: DATA_ROOT/ai-editorial/runtime/. Workers using this directory as `AIHOT_DATA_DIR` share local GitHub API and arXiv locks, timing and backoff counters in `source-budgets/`. See [source policy and recovery](source-policy.md#sharing-a-local-request-budget).
 - PostgreSQL clusters: DATA_ROOT/ai-editorial/postgres/ for an explicitly provisioned internal instance; evaluation-only clusters may live inside their evaluation task directory.
-- Evaluation records: DATA_ROOT/ai-editorial/evaluations/<explicit-task-id>/, containing the source revision, commands, results, corpus labels and cost observations.
+- Evaluation records: DATA_ROOT/research-desk/evaluations/<explicit-task-id>/, containing the source revision, commands, results, corpus labels and cost observations.
 - Manual exports: DATA_ROOT/ai-editorial/exports/<explicit-task-id>/ unless downloaded to an editor-selected location.
 - Authoritative secrets: CONFIG_ROOT/projects/ai-editorial/, never source control or exports. Refer to the existing credential rather than duplicate it.
 - Local test scratch files may use a task-specific temporary directory. Tests must refuse authoritative database names.
