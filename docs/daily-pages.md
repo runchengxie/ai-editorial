@@ -14,7 +14,7 @@ The same workflow now defaults to documentation-only mode; choose refresh explic
 
 The latest successful data run's state artifact restores history (up to 30 dated editions/30 days, artifacts retained 90 days). Collection fails before deployment below 50% source health or with no eligible dated links. A missing previously published archive fails visibly. The producer emits up to eight original source links from seven days, maximum two per source, ranked by topic keywords, source tier and recency; no model-generated summaries or human fact verification are claimed.
 
-Generated production state is held in GitHub Actions artifacts and published as data on the engine's Pages endpoint. Local retained evaluation data belongs under DATA_ROOT/ai-editorial/evaluations/<task-id>/; outputs are never committed to Git. No private workbench state is read by this task. No long-lived token or model key is required.
+Generated production state is held in GitHub Actions artifacts and published as data on the engine's Pages endpoint. Local retained evaluation data belongs under DATA_ROOT/research-desk/evaluations/<task-id>/; outputs are never committed to Git. No private workbench state is read by this task. No long-lived token or model key is required.
 
 ## Migration and validation
 

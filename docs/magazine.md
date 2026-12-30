@@ -37,7 +37,7 @@ node scripts/magazine/manual.ts generate
 node scripts/magazine/manual.ts publish
 ```
 
-`inspect.ts` defaults to both editions; `--kind daily|weekly` narrows it and `--at <ISO timestamp with timezone>` permits a historical selection window. It writes dated, private packets and `summary.json` under `DATA_ROOT/ai-editorial/evaluations/magazine-inspect-*/`, including actual usable evidence counts, sources, audiences, evidence levels and titles. This is a network collection operation, not a mock or a prediction of final story counts. Raw packets must not be committed or uploaded as website content. The script never imports model generation or publication.
+`inspect.ts` defaults to both editions; `--kind daily|weekly` narrows it and `--at <ISO timestamp with timezone>` permits a historical selection window. It writes dated, private packets and `summary.json` under `DATA_ROOT/research-desk/evaluations/magazine-inspect-*/`, including actual usable evidence counts, sources, audiences, evidence levels and titles. This is a network collection operation, not a mock or a prediction of final story counts. Raw packets must not be committed or uploaded as website content. The script never imports model generation or publication.
 
 `manual.ts` shows help without arguments. It reads the existing authoritative config and launches the installed immutable release, never production code from the current worktree. Generation consumes the existing Codex budget; exhausted, pending or uncertain receipts must be investigated rather than bypassed. If generation fails, do not publish an assumed new result: inspect the receipt and the saved library timestamps. Publishing also requires fresh v1 compatibility data: manually dispatch `daily-pages.yml` with `mode=refresh` in the engine on checked main first when needed; it does not use a model. Then publish the magazine, or manually dispatch `pages.yml` in the reader. Data freshness and exact-main checks still apply, so reactivation after a long pause needs fresh data before deployment.
 
@@ -91,7 +91,7 @@ Daily targets7–9 features and15–20 briefs; weekly targets10–12 features an
 For a private acceptance draft, use the saved, bounded evidence packet without recollecting sources or touching the public library. After this code is integrated and its exact main revision is checked, run from clean main:
 
 ```sh
-node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/pilot.ts --packet "$DATA_ROOT/ai-editorial/evaluations/<task>/pilot.packet.json" --out "$DATA_ROOT/ai-editorial/evaluations/<task>/draft-1"
+node --env-file="$CONFIG_ROOT/projects/ai-editorial/magazine.env" scripts/magazine/pilot.ts --packet "$DATA_ROOT/research-desk/evaluations/<task>/pilot.packet.json" --out "$DATA_ROOT/research-desk/evaluations/<task>/draft-1"
 ```
 
 Inputs/output must stay under the project's external evaluations directory; output must be new. The command generates exactly one daily/weekly edition using the existing receipt ledger, quota and saved request identity. It never changes a budget, publishes, edits the canonical public library or enables automation. No arguments show help. Private outputs include `library.json`, bilingual Markdown, CLI diagnostics and an acceptance manifest with counts, source revision, input digest and receipt ID. Structural, date, boundedness, exact-quote and numeric checks must pass before export. Editorial review remains pending until usefulness, distinct events, wording and source support are inspected. A failed or uncertain receipt must be examined and recovered through the existing receipt conventions; do not create a new output name to evade budget or unknown-outcome guards. Generating from the same saved packet may reuse an already received response.
@@ -105,7 +105,7 @@ The saved financial pilot covered9–15November with51 evidence candidates. A la
 Assess one saved issue against its packet without another model call:
 
 ```sh
-node scripts/magazine/quality.ts --packet "$DATA_ROOT/ai-editorial/evaluations/<task>/daily.packet.json" --library "$DATA_ROOT/ai-editorial/evaluations/<task>/draft/library.json" --out "$DATA_ROOT/ai-editorial/evaluations/<task>/quality"
+node scripts/magazine/quality.ts --packet "$DATA_ROOT/research-desk/evaluations/<task>/daily.packet.json" --library "$DATA_ROOT/research-desk/evaluations/<task>/draft/library.json" --out "$DATA_ROOT/research-desk/evaluations/<task>/quality"
 ```
 
 The output directory must be new. `quality.json` records actual feature/brief counts, target attainment, source/article diversity, audience mix, full-body support, practical notes, unused evidence and shared lead citations. Shared citations are review flags, not proof of duplicate events. It rejects mismatched packet/source facts; it does not prove semantic accuracy, independent replication or distinct-event quality. Inspect the bilingual prose and original evidence separately before publication. This command reads private saved files only and neither generates nor publishes.

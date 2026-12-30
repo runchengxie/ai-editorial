@@ -1,3 +1,4 @@
+import {evaluationRoot} from './evaluations.ts';
 // Private acceptance metrics. Counts and review flags do not establish semantic factual accuracy.
 import {readFile,writeFile,mkdir,realpath} from 'node:fs/promises';
 import path from 'node:path';
@@ -29,7 +30,7 @@ if(import.meta.main){
  else{
   if(args.length!==6||args[0]!=='--packet'||args[2]!=='--library'||args[4]!=='--out')throw new Error('Expected --packet, --library and --out');
   const data=process.env.DATA_ROOT;if(!data||!path.isAbsolute(data))throw new Error('DATA_ROOT must be an absolute external directory');
-  const base=await realpath(path.join(data,'ai-editorial/evaluations')),repo=await realpath(path.resolve(import.meta.dirname,'../..'));
+  const base=await evaluationRoot(data),repo=await realpath(path.resolve(import.meta.dirname,'../..'));
   if(base===repo||base.startsWith(repo+path.sep)||process.env.CODE_ROOT&&(base===process.env.CODE_ROOT||base.startsWith(process.env.CODE_ROOT+path.sep)))throw new Error('Evaluation data must be outside source');
   const input=await realpath(args[1]),libraryFile=await realpath(args[3]),out=path.resolve(args[5]);
   if(![input,libraryFile,out].every(p=>p.startsWith(base+path.sep))||await realpath(path.dirname(out))!==path.dirname(out))throw new Error('Use canonical paths under external evaluations');

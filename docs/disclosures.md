@@ -14,7 +14,7 @@ Prepare an authorized UTF-8 catalog outside Git. Use the following synthetic exa
 
 ```sh
 script=packages/editorial-workbench/scripts/disclosures.ts
-dir="$DATA_ROOT/ai-editorial/evaluations/e1-example"
+dir="$DATA_ROOT/research-desk/evaluations/e1-example"
 node "$script" --catalog "$dir/catalog.json" --market SSE --code 600001 --from 2026-02-01 --to 2026-02-02
 node "$script" --catalog "$dir/catalog.json" --store "$dir/events.sqlite" --issuer ACME --social "$dir/posts.json" --as-of 2026-02-03T00:00:00Z
 node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"

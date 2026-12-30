@@ -1,3 +1,4 @@
+import {evaluationRoot} from './evaluations.ts';
 import {magazineLogin} from './github.ts';
 // One saved packet, one receipt-governed generation, private outputs only.
 import {mkdir,readFile,writeFile,realpath} from 'node:fs/promises';
@@ -18,7 +19,7 @@ if(!args.length||args.includes('--help'))console.log('Usage: node --env-file=<pr
 else try{
  if(args.length!==4||args[0]!=='--packet'||args[2]!=='--out')throw new Error('Expected --packet <file> --out <directory>');
  const data=process.env.DATA_ROOT;if(!data||!path.isAbsolute(data))throw new Error('DATA_ROOT must be an absolute external directory');
- const evaluations=await realpath(path.join(data,'ai-editorial/evaluations'));
+ const evaluations=await evaluationRoot(data);
  const repo=await realpath(path.resolve(import.meta.dirname,'../..')),code=process.env.CODE_ROOT?await realpath(process.env.CODE_ROOT):repo;
  const exec=promisify(execFile),git=async(...args:string[])=>(await exec('git',args,{cwd:repo})).stdout.trim();
  if(await git('branch','--show-current')!=='main'||await git('status','--porcelain'))throw new Error('Run pilot generation from clean, checked main after integration');
