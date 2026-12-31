@@ -27,4 +27,4 @@ node "$script" --query 验证 --as-of 2026-06-06T09:06:00+08:00 -- "$exports_dir
 
 [Bilibili Research](https://github.com/runchengxie/bilibili-research/tree/bc840d2baf2ed475d9c29a1f1505c9cb80dfa3d1) 独立维护。它可以导出字幕、语音转写与画面文字，采编台读取文件时无需登录 B 站。其他工具可按统一格式提供社媒笔记。Research Desk 负责跨来源核验，现有 AI 资讯简报保持原有选题范围。
 
-将人工核对过的摘录录入[企业事件表](company-events.zh-CN.md)，逐字段保留依据和反证。更正时追加新版本，原件另行保存。用[本地公告索引和出处复核](disclosures.zh-CN.md)确认主体。[历史研究](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md)前须核对原件回执和交易日历。检索命中不能证明资料当时已可用。
+将人工核对过的摘录录入[企业事件表](company-events.zh-CN.md)，逐字段保留依据和反证。更正时追加新版本，原件另行保存。用[本地公告索引和出处复核](disclosures.zh-CN.md)确认主体。[历史研究](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/event-study.zh-CN.md)前须核对原件回执和交易日历。检索命中不能证明资料当时已可用。

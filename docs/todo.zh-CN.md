@@ -12,7 +12,7 @@
 
 [公告索引、讨论和审核](disclosures.zh-CN.md) · [采集政策核查](source-policy.zh-CN.md)
 
-先看[离线证据核查](disclosures.zh-CN.md)。五份 Blackwell 摘要区分了投产表态、送样和系统交付，首次记录均晚于 2025 年 3 月 1 日 00:00 UTC。[20 次半导体公司业绩发布](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md)涉及 10 家美国公司。按现有存档，发布后首次开盘可用的记录为零。只有 6 条资料齐全，原件都是首次开盘后才收到的。仍需核对产品交付覆盖率和样本外效果。
+先看[离线证据核查](disclosures.zh-CN.md)。五份 Blackwell 摘要区分了投产表态、送样和系统交付，首次记录均晚于 2025 年 3 月 1 日 00:00 UTC。[20 次半导体公司业绩发布](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/event-study.zh-CN.md)涉及 10 家美国公司。按现有存档，发布后首次开盘可用的记录为零。只有 6 条资料齐全，原件都是首次开盘后才收到的。仍需核对产品交付覆盖率和样本外效果。
 
 ## 当前能力与分工
 
@@ -40,7 +40,7 @@
   - [ ] 另请一人独立标注新项目，检验漏配。用当时保留的买卖双方资料核实交付阶段后，再考虑纳入历史研究。
 - [x] **E4 · E2 + S1。** 将讨论热度、独立来源数量和事实状态分列。给一篇公告添加十份转载，独立证据数应不变。追加澄清只影响澄清后的版本。
 - [x] **P1 · Research Desk Pages，依赖 E1。** 内部先做公司时间线、反证及待核实问题。公开端只读取审核过的投影。测试隐私字段、旧版本、过期输入、双语链接与 RSS。数据失效时保留上一次成功站点。[双语阅读站预览](https://github.com/runchengxie/research-desk-pages/pull/10)已通过，未启用事件发布。
-- [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/todo.zh-CN.md)中的 R3。[时点工具](https://github.com/runchengxie/quant-alternative-data/pull/71)和[回执核查](https://github.com/runchengxie/quant-alternative-data/pull/73)使用明确列出的交易日。评估前[冻结样本、回执历史和日历](https://github.com/runchengxie/quant-alternative-data/pull/90)。[40 份年报](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/annual-evidence.zh-CN.md)提取出 48 条主张，均缺经核实的历史回执。先核对交付事件的缺失、修订和延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。
+- [ ] **Q1 · 另类数据研究，依赖 E3/E4。** 对接[既有任务](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/todo.zh-CN.md)中的 R3。[时点工具](https://github.com/runchengxie/quant-fundamental-research/pull/71)和[回执核查](https://github.com/runchengxie/quant-fundamental-research/pull/73)使用明确列出的交易日。评估前[冻结样本、回执历史和日历](https://github.com/runchengxie/quant-fundamental-research/pull/90)。[40 份年报](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/annual-evidence.zh-CN.md)提取出 48 条主张，均缺经核实的历史回执。先核对交付事件的缺失、修订和延迟，再做样本外增量检验。建议先覆盖一个行业，扩展到全市场十年后再评估十五年。禁止倒填从未保存的版本。
 - [ ] **Q2 · 全球市场研究与回测引擎，依赖 Q1。** 宏观初值、海外市场及跨资产行情独立维护。按实际公布时间对齐。回测只接收研究项目生成的带时间戳指令。[交易日对照](https://github.com/runchengxie/global-market-research/pull/143)已通过跨市场假日、停牌、成本和延迟一交易日的合成测试。[回放核查](https://github.com/runchengxie/global-market-research/pull/145)要求提供原日历、单独保存的研究清单和指定截止时间的报告，不含截止时刻。沪市与纳斯达克的 8 组合成对照均复现原结果。真实重放仍缺当时留存的输入。
 
 ## 验收资料
