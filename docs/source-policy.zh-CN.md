@@ -12,7 +12,7 @@
 | [哔哩哔哩](https://open.bilibili.com/agreement/developer-service)、[抖音](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448)、[知乎](https://developer.zhihu.com/content/order-agreement) | 抽查的 www 视频路径未被通用 robots 组禁止。知乎问答路径受限。开发者协议仅适用于获得授权的服务。不自动登录、提取或播放，只用授权本地字幕和笔记。 |
 | [OpenAI News RSS](https://openai.com/news/rss.xml) | [robots 文件](https://openai.com/robots.txt)未禁止被查订阅路径。未确认批量存档或再发布许可。使用本地保存的 RSS 元数据与标题测试。 |
 | [Research Desk RSS](https://runchengxie.com/research-desk-pages/feed.xml) | [本站 robots 文件](https://runchengxie.com/robots.txt)的通用规则允许该路径。手工保存了一份项目已公开的订阅文件用于本地测试。未访问条目链接。本次仅核对该订阅文件。 |
-| 美国公司新闻站点 | [五个主机的政策核查](https://github.com/runchengxie/quant-alternative-data/blob/1933cc0a0a70a167a850b42b98b02294a2d736f2/docs/event-study.zh-CN.md)发现多种自动访问或复用限制。业绩发布只核对已有存档。新增访问前需逐站核对条款和归档许可。 |
+| 美国公司新闻站点 | [五个主机的政策核查](https://github.com/runchengxie/quant-fundamental-research/blob/1933cc0a0a70a167a850b42b98b02294a2d736f2/docs/event-study.zh-CN.md)发现多种自动访问或复用限制。业绩发布只核对已有存档。新增访问前需逐站核对条款和归档许可。 |
 | GitHub 版本列表 | [GitHub 文档](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)建议串行请求。遵守[配额及二级限流](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)和[服务条款 H 节](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)。限额测试只用本地模拟响应。 |
 | BestBlogs | [项目页面](https://github.com/ginobefun/BestBlogs)列出 RSS 订阅。[2026 年 3 月 24 日生效的条款第 5、6 节](https://www.bestblogs.dev/en/terms)将自动访问限于持有效密钥的公开 API，并限制再分发。尚未确认 5 个公众号桥接源有单独许可。保持自动读取暂停，先向提供方确认适用范围。 |
 | Turing 订阅源 | [托管在 GitHub 的 7 个订阅源](https://github.com/alan-turing-institute/ai-rss-feeds)依赖第三方生成。订阅文件和各原始来源的使用权需分别核对。 |

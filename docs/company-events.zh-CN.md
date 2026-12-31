@@ -56,7 +56,7 @@ node "$script" --store "$dir/events.sqlite" --id demo-01 --history
 
 ## 导出完整研究历史
 
-请使用专用库，先确认**库内所有版本**都获准用于这项研究。`--history` 只用于本地查询。按关键词或主体筛选可能漏掉最后一次更正，即使留下的版本号连续也看不出来。将完整历史写入新的私有文件，再由 [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.zh-CN.md) 设置研究截止时间。
+请使用专用库，先确认**库内所有版本**都获准用于这项研究。`--history` 只用于本地查询。按关键词或主体筛选可能漏掉最后一次更正，即使留下的版本号连续也看不出来。将完整历史写入新的私有文件，再由 [event-study](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/event-study.zh-CN.md) 设置研究截止时间。
 
 ```sh
 (umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-history > "$dir/history.json")

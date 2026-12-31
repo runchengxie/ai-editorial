@@ -21,7 +21,7 @@ node "$script" --store "$dir/events.sqlite" --review "$dir/review.json"
 ```
 
 - 市场选 SSE、SZSE、BSE 或 SEC。保留原公告编号，美股使用带连字符的申报编号。保留附件编号及已存正文的 SHA-256。补充公告用新编号，amends 指向原件。可按 --issuer、--name、--parent 查询。主体区间含首尾两天，改名、换代码和母公司变更分别拆段。身份有歧义时保留未确认状态。保存旧索引，按实际时间填写映射和公告的观察时间。缺发布时间的公告不参加截止时间查询。
-- 同一份内地公告关联多只证券时，每个代码填一行。只有 `code`、这条关联的 `seen` 和可选的 `index_sha256` 可以不同。保留代码前导零。[公告存档](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/filings.zh-CN.md)负责保存索引页回执。索引页摘要只标识该页，正文另用 `body_sha256` 标识。公告内容冲突、同一代码回执冲突、同一 SEC 申报编号对应多个代码都会报错。
+- 同一份内地公告关联多只证券时，每个代码填一行。只有 `code`、这条关联的 `seen` 和可选的 `index_sha256` 可以不同。保留代码前导零。[公告存档](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/filings.zh-CN.md)负责保存索引页回执。索引页摘要只标识该页，正文另用 `body_sha256` 标识。公告内容冲突、同一代码回执冲突、同一 SEC 申报编号对应多个代码都会报错。
 - 查询返回一份公告，`securities` 列出当时可见的全部关联。代码、名称和母公司条件必须同时匹配同一条关联。顶层代码和主体取最早观察到的匹配项，同一时刻按代码排序。任一可见关联的主体待核时，整份公告暂不参与项目和融资归组。多一个代码不会多算一份证据。
 - 按主体、事项类别、地区、项目和标包分组。阶段支持 tender、candidate、award、no_award、contract、acceptance、completion、termination、patent_application、patent_grant、hiring 和 supply。公告明确决定不授标时用 `no_award`，合同正常完成用 `completion`。验收和提前终止须有直接依据。缺标包时单列未知。融资用 `{"type":"funding","deal":"D1","currency":"USD","amount":"100","round":"A"}`，缺项填 null。逐项对照关联的 E1 依据核实冲突。分组编号由人工指定。合成测试将六个阶段归在一起，另一个标包分开，未知一条，两份融资报道归为一轮。无法由此估计真实误判率。
 - 传入 [S1](https://github.com/runchengxie/social-media-research) 导出或 `{"schema":"social-snapshots.v1","records":[],"outages":[]}`。与 E1 来源网址精确匹配，已知转载填写 origin。来源数以 E1 引用为起点，缺少社媒原帖仍按原始出处去重。循环转载无法确认出处，删除的帖子不计入讨论。独立性仍需人工核对。十次转载增加十次讨论，原始出处数不变。争议状态只随 E1 版本改变。待核实项列出日期、正文、摘要和反证问题。

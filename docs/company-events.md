@@ -56,7 +56,7 @@ Compare the history fingerprint (`history_sha256`) with `manifest.sha256` from t
 
 ## Export a complete research history
 
-Only use a dedicated store whose **entire** history is approved for the study. `--history` is a private query. A keyword or issuer filter can drop the last correction even if the remaining versions have no gaps. Export to a fresh private file, then apply the research cutoff in [event-study](https://github.com/runchengxie/quant-alternative-data/blob/main/docs/event-study.md).
+Only use a dedicated store whose **entire** history is approved for the study. `--history` is a private query. A keyword or issuer filter can drop the last correction even if the remaining versions have no gaps. Export to a fresh private file, then apply the research cutoff in [event-study](https://github.com/runchengxie/quant-fundamental-research/blob/main/docs/event-study.md).
 
 ```sh
 (umask 077 && set -C && node "$script" --store "$dir/events.sqlite" --export-history > "$dir/history.json")
